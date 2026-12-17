@@ -18,4 +18,14 @@ export default defineConfig([
       parserOptions: { ecmaFeatures: { jsx: true } },
     },
   },
+  //shared word for word with the phone app, which reads its Mapbox token from process.env. on
+  //the web, vite.config.js swaps that for VITE_MAPBOX_TOKEN at build time
+  {
+    files: ['src/utils/navigation.js'],
+    languageOptions: { globals: { process: 'readonly' } },
+  },
+  {
+    files: ['vite.config.js'],
+    languageOptions: { globals: globals.node },
+  },
 ])

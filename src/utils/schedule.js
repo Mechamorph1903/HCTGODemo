@@ -1,33 +1,71 @@
-    //This function is what will be used to generate the stop times for stops in a route
-    //It takes the minute offset of a stop and calculate all arrival times of that stop between 6:30am(390 mins after midnight) and 6:30pm(1110mins after midnight)
+//the buses that run a route, each as { start, end } in minutes after midnight, and `end` is
+    //always when that bus is DOCKED: a pass at a stop after it does not exist. this is the one place
+    //that decides who is on the road and when - the route page's stop times, the timetable the trip
+    //planner searches and scheduleAlignment all read it, so they cannot disagree
+    //
+    //runtime.start / runtime.end belong to the one bus every route has. with only that bus running
+    //(isDualBus false) that is the whole route - blue ends at 6:00 on its own, since an hourly bus
+    //that starts at 6:00 cannot be anywhere at 6:30
+    //
+    //when the second bus is deployed (isDualBus true) it is its own bus, half a headway behind the
+    //first, with its own window: runtime.secondStart is the minute it first passes the first stop
+    //(630 for 10:30 AM) and runtime.secondEnd is when it is docked (1110 for 6:30 PM). left out, the
+    //second bus runs the same hours as the first, which is how a dual route behaved before these existed
+    export const busesOf = (route) => {
+        const { start, end, secondStart, secondEnd } = route.runtime
+        if (!route.isDualBus) return [{ start, end }]
 
-    export default function scheduleGenerator(minuteOffset, startTime, endTime, frequency, isDualBus, routeStatus){
+        const gap = route.frequency[1] || route.frequency[0] / 2
+        return [
+            { start, end },
+            { start: secondStart ?? start + gap, end: secondEnd ?? end },
+        ]
+    }
+
+    //the next few times a bus is at this stop today, as minutes after midnight, at or after nowMin.
+    //an active delay shifts them exactly as scheduleGenerator does, so a card and the full schedule
+    //never show different times for the same bus. empty once today's last bus has gone
+    export const upcomingPasses = (route, stop, nowMin, count = 2) => {
+        const status = route.routeStatus
+        const delay = status?.status === "Active" && status?.type === "Delay" ? (Number(status.time) || 0) : 0
+        return busesOf(route)
+            .flatMap(bus => passTimesOf(route, stop.minuteOffset + delay, bus))
+            .sort((a, b) => a - b)
+            .filter(t => t >= nowMin)
+            .slice(0, count)
+    }
+
+    //the last minute any bus on the route is out, for "ended for the day" and the run time shown
+    export const routeDayEnd = (route) =>
+        busesOf(route).reduce((latest, bus) => Math.max(latest, bus.end), 0)
+
+    //every minute one bus passes a stop on a single day, in order. one bus is always a full
+    //frequency[0] apart - the closer spacing of a dual route comes from the two buses, not from
+    //either of them running faster
+    export const passTimesOf = (route, minuteOffset, bus) => {
+        const times = []
+        for (let departure = bus.start; departure + minuteOffset <= bus.end; departure += route.frequency[0]) {
+            times.push(departure + minuteOffset)
+        }
+        return times
+    }
+
+    //This function is what will be used to generate the stop times for stops in a route
+    //It takes the minute offset of a stop and calculates every arrival time of that stop while the
+    //route's buses are running (see busesOf), as clock strings in order
+    export default function scheduleGenerator(minuteOffset, startTime, endTime, frequency, isDualBus, routeStatus, secondStart, secondEnd){
         let adjustedOffset = minuteOffset
 
-        if (routeStatus.status === "Active" && routeStatus.type === "Delay"){
+        if (routeStatus?.status === "Active" && routeStatus?.type === "Delay"){
             adjustedOffset = minuteOffset + (Number(routeStatus.time) || 0)
         }
-        
-        const schedule = []
-        
-        const currentFrequency =  isDualBus ? (frequency[1] || frequency[0]) : frequency[0]
 
-        let counter = startTime //when route starts
+        const route = { frequency, isDualBus, runtime: { start: startTime, end: endTime, secondStart, secondEnd } }
 
-
-        while (counter <= endTime ){
-            let arrivalTime = counter + adjustedOffset //adds the minuteOffset to what counter currently is
-
-
-            if (arrivalTime <= endTime) {
-                 let arrivalTimeString = minutesToClockString(arrivalTime)
-            schedule.push(arrivalTimeString) // add that to the schedule for the stop
-            }
-           
-            counter += currentFrequency //add the frequency of the route to counter per iteration
-        }
-
-        return schedule
+        return busesOf(route)
+            .flatMap(bus => passTimesOf(route, adjustedOffset, bus))
+            .sort((a, b) => a - b)
+            .map(minutesToClockString)
     }
 
     //turns a raw minute count (past midnight) into a "H:MM AM/PM" display string

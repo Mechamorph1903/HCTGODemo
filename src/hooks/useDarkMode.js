@@ -1,28 +1,20 @@
 import { useState, useEffect } from 'react'
+import { useColorScheme } from 'react-native'
+import AsyncStorage from '@react-native-async-storage/async-storage'
 
 export const useDarkMode = () => {
-    // 'system' | 'light' | 'dark' — the person's explicit choice, defaults to following the OS
-    const [preference, setPreference] = useState(() => localStorage.getItem('hctgoTheme') || 'system')
-    const [systemPrefersDark, setSystemPrefersDark] = useState(
-        () => window.matchMedia('(prefers-color-scheme: dark)').matches
-    )
+    const [preference, setPreference] = useState('system')
+    const systemScheme = useColorScheme()
 
     useEffect(() => {
-        const mq = window.matchMedia('(prefers-color-scheme: dark)')
-        const handler = (e) => setSystemPrefersDark(e.matches)
-        mq.addEventListener('change', handler)
-        return () => mq.removeEventListener('change', handler)
+        AsyncStorage.getItem('hctgoTheme').then(v => { if (v) setPreference(v) })
     }, [])
 
-    const isDark = preference === 'system' ? systemPrefersDark : preference === 'dark'
-
-    useEffect(() => {
-        document.documentElement.classList.toggle('dark', isDark)
-    }, [isDark])
+    const isDark = preference === 'system' ? systemScheme === 'dark' : preference === 'dark'
 
     const setTheme = (value) => {
         setPreference(value)
-        localStorage.setItem('hctgoTheme', value)
+        AsyncStorage.setItem('hctgoTheme', value)
     }
 
     return { preference, isDark, setTheme }
