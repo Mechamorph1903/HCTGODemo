@@ -4,9 +4,6 @@ The browser build of the Hub City Transit rider application. I used this to mode
 My intention with this project was to provide a solution to Hattiesburg not having its transit information in an accessible location. Its content was hosted on a website, and I believed a mobile app was more in line with modern standards. I got this idea from my experience with Transit app in Maryland and Ventra app in Chicago. It became a passion project to at least try and emulate that for Hattiesburg, home to my alma mater, the University of Southern Mississippi.
 
 N.B: I am done with this but I ask Claude to convert any changes I make on the mobile app to react here just for continuity
-## Trip Planning Engine Update
-
-I'm actively moving HCTGO's trip planning engine from Dijkstra's + Yen's to RAPTOR. It was fun learning about and using Dijkstra's, but a lot of bugs kept showing up around transfers and trip options: transfer waits counted twice, the wrong stop's timetable used when changing buses, riders told to wait for a bus they were already sitting on, and overnight trips with no cap on the wait. I fixed most of the transfer bugs, but the real problem is that Dijkstra gives one cost per stop, so it can't weigh arriving sooner against changing buses fewer times, and Yen's only finds the next-cheapest path rather than the next-best option for a rider. I want to deliver something high quality at real-world scale, not a scrap project, so I'm building RAPTOR, which works with actual bus trips and searches by number of boardings. Fastest and fewest-transfer options come out directly, and after-hours trips get a proper service-window rule. Dijkstra still ships for now, and RAPTOR is being built behind a flag so I can compare the two on real trips before retiring the old one.
 
 
   | | | | |
