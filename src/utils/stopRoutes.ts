@@ -7,12 +7,26 @@
 //
 // The map popup on Home worked this out inline; this is that logic in one place, so the popup
 // and the favourites list cannot drift apart.
+
+//two stop documents are the same pole when the admin has given them the same pole id. stops saved
+//before pole ids existed (or added since and not grouped yet) fall back to matching the name, which
+//is what everything did before - so nothing gets worse while the ids are being filled in
+export const samePole = (a: any, b: any) => {
+  if (!a || !b) return false
+  if (a.id === b.id) return true
+  if (a.poleId && b.poleId) return a.poleId === b.poleId
+  return a.name === b.name
+}
+
+//every route's stop document at this pole, this one included
+export const poleMates = (stop: any, allStops: any[]) =>
+  stop ? allStops.filter((s: any) => samePole(s, stop)) : []
+
 export const routesServingStop = (stop: any, allStops: any[], routes: any[]) => {
   if (!stop) return []
 
-  //same name is the same pole. the admin stop editor keeps names identical across routes for
-  //exactly this reason, and the transfer links below cover the cases where it does not
-  const siblings = allStops.filter((s: any) => s.name === stop.name)
+  //the same pole is the same place to stand, whichever route's document we were handed
+  const siblings = poleMates(stop, allStops)
   const ids = new Set<string>(siblings.map((s: any) => s.routeId))
 
   return [...ids]
@@ -28,7 +42,7 @@ export const routesServingStop = (stop: any, allStops: any[], routes: any[]) => 
 export const transferRoutesAt = (stop: any, allStops: any[], routes: any[]) => {
   if (!stop) return []
 
-  const siblings = allStops.filter((s: any) => s.name === stop.name)
+  const siblings = poleMates(stop, allStops)
   const servedIds = new Set(siblings.map((s: any) => s.routeId))
   const ids = new Set<string>()
 

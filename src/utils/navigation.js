@@ -1,4 +1,4 @@
-import { minutesToClockString, busesOf, passTimesOf } from "./schedule"
+import { minutesToClockString, runsOf, runTimeAt, stopPassTimes, todayIndex } from "./schedule"
 
 
 
@@ -723,10 +723,9 @@ export function findNearestStops(lat, lng, allStops, n = 3) {
         .map(entry => entry.stop)
 }
 
-//every minute any bus passes this stop today, in order. the buses themselves (and when each one is
-//docked) come from busesOf in schedule.js, which the route page uses too
-const allPassTimes = (route, stop) =>
-    busesOf(route).flatMap(bus => passTimesOf(route, stop.minuteOffset, bus)).sort((a, b) => a - b)
+//every minute any bus passes this stop today, in order. the runs themselves (and when each bus is
+//docked) come from runsOf in schedule.js, which the route page uses too
+const allPassTimes = (route, stop) => stopPassTimes(route, stop.minuteOffset)
 
 // how far (in minutes) the current time sits from this stop's nearest scheduled pass
 export const scheduleAlignment = (route, stop, nowMin) => {
@@ -817,7 +816,10 @@ export const hydrateWalkDirections = async (option) => {
 //withDelays moves today's buses by whatever delay dispatch has posted on the route, the same rule
 //the stop times on the route screen use (see schedule.js). a trip planned for another day leaves
 //it off, because today's delay says nothing about next tuesday
-export const timetableBuilder = (routes, allStops, { withDelays = false } = {}) => {
+//day is the weekday the search starts on (0 sunday to 6 saturday), and the day after it is the
+//second half of the 48 hours. today unless the rider has picked a time on another day, since a
+//route's runs can differ from one day to the next
+export const timetableBuilder = (routes, allStops, { withDelays = false, day = todayIndex() } = {}) => {
     const groupedStops = stopGrouper(allStops);
     const routesById = {};
 
@@ -833,37 +835,42 @@ export const timetableBuilder = (routes, allStops, { withDelays = false } = {}) 
         const lapStops = [...activeStops, ...activeStops];
         const stopIds = lapStops.map(s => s.id);
         
-        const freq = route.frequency[0];
         const trips = [];
         const status = route.routeStatus;
         const delay = withDelays && status?.status === "Active" && status?.type === "Delay" ? (Number(status.time) || 0) : 0;
 
-        // 48-hour scan (Today and Tomorrow), one run of trips per bus (see busesOf)
-        for (const dayOffset of [0, 1440]) {
-            busesOf(route).forEach((bus, busIndex) => {
-                let currentDeparture = bus.start;
-                let tripCount = 0;
+        // 48-hour scan (the day and the day after), one trip per run (see runsOf)
+        for (const [dayOffset, weekday] of [[0, day], [1440, (day + 1) % 7]]) {
+            const runs = runsOf(route, weekday);
+            runs.forEach((run, runIndex) => {
+                //the second lap is this same bus going round again - its next run that day - so a rider
+                //can stay on through the terminal. on the old evenly spaced runs this is exactly one
+                //loop later
+                const next = runs.slice(runIndex + 1).find(other => other.bus === run.bus) ?? null;
+                //and the bus coming back round to the first stop once this run is done, a loop after it
+                //left - so a rider can still get off there on the last run of the day, before the bus
+                //is parked. a run that ends early never gets back
+                const back = { start: run.start + route.frequency[0], end: run.end ?? run.start + route.frequency[0] };
+                const secondLap = (offset) => {
+                    const times = [next && runTimeAt(next, offset), runTimeAt(back, offset)].filter(t => t != null);
+                    return times.length ? Math.min(...times) : null;
+                };
+                const stopTimes = lapStops.map((stop, index) => {
+                    // a docked bus does not reach stops past its end time. Infinity is never
+                    // boarded or arrived at, so RAPTOR needs no change to respect it
+                    // the end time is checked before the delay goes on: a late bus still finishes its run
+                    const time = index >= activeStops.length ? secondLap(stop.minuteOffset) : runTimeAt(run, stop.minuteOffset);
+                    if (time == null) return Infinity;
+                    return dayOffset === 0 ? time + dayOffset + delay : time + dayOffset;
+                });
 
-                while (currentDeparture <= bus.end) {
-                    const stopTimes = lapStops.map((stop, index) => {
-                        const lapOffset = index >= activeStops.length ? freq : 0;
-                        const time = stop.minuteOffset + currentDeparture + dayOffset + lapOffset;
-                        // a docked bus does not reach stops past its end time. Infinity is never
-                        // boarded or arrived at, so RAPTOR needs no change to respect it
-                        // the end time is checked before the delay goes on: a late bus still finishes its run
-                        if (time > bus.end + dayOffset) return Infinity;
-                        return dayOffset === 0 ? time + delay : time;
-                    });
-
-                    trips.push({
-                        tripId: `${route.id}_d${dayOffset}_b${busIndex}_t${tripCount}`,
-                        routeId: route.id,
-                        stopTimes
-                    });
-
-                    currentDeparture += freq;
-                    tripCount++;
-                }
+                trips.push({
+                    //reconstructJourney reads the route back as everything before the first "_", so a
+                    //run's id never carries one
+                    tripId: `${route.id}_d${dayOffset}_${String(run.id ?? runIndex).replace(/_/g, '-')}`,
+                    routeId: route.id,
+                    stopTimes
+                });
             });
         }
         routesById[route.id] = { id: route.id, stopIds, trips };

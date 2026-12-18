@@ -4,11 +4,13 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { useLocalSearchParams, useRouter } from 'expo-router'
 import { SymbolView } from 'expo-symbols'
 import MapboxGL from '@rnmapbox/maps'
-import scheduleGenerator, { minutesToClockString, getNextArrivalStatus, routeDayEnd } from '@/utils/schedule'
+import { minutesToClockString, getNextArrivalStatus, routeDayEnd, stopScheduleOn, runsOf, nextRunDay, todayIndex, DAY_NAMES, daysInWords, runsOnDay } from '@/utils/schedule'
 import { useLiveBuses } from '@/context/BusPositionsContext'
 import { useTransitData } from '@/context/TransitDataContext'
 import { useAuthContext } from '@/context/AuthContext'
 import { buildLineCoords, resolveBusRoute, transferRoutesOf } from '@/utils/navigation'
+import { poleMates } from '@/utils/stopRoutes'
+import { POLE_FEATURES, featuresAt } from '@/constants/poleFeatures'
 import { useTheme } from '@/hooks/use-theme'
 import { useStatus } from '@/hooks/use-status'
 import { routeLabel } from '@/utils/routeNames'
@@ -29,10 +31,12 @@ export default function RoutePage() {
   const [selectedStop, setSelectedStop] = useState<any>(null)
   const [selectedStopCoords, setSelectedStopCoords] = useState<[number, number] | null>(null)
   const busPositions = useLiveBuses()
-  const { routes: allRoutes, allStops, busDocs, loading: transitLoading, refresh } = useTransitData()
+  const { routes: allRoutes, allStops, busDocs, poles, loading: transitLoading, refresh } = useTransitData()
   const { profile, toggleFavorite } = useAuthContext()
 
   const [refreshing, setRefreshing] = useState(false)
+  //the key to the dots and icons on each stop, folded away until asked for
+  const [legendOpen, setLegendOpen] = useState(false)
 
   const onRefresh = async () => {
     setRefreshing(true)
@@ -93,7 +97,16 @@ export default function RoutePage() {
       }))
   } : null
 
-  const isWeekend = [0, 6].includes(new Date().getDay())
+  //which day's times to show. today, or on a day this route does not run, the next day it does -
+  //a weekday route shows monday's times on a saturday rather than an empty list. the days a route
+  //runs come from its runs (set in the admin), not from a fixed weekend
+  const today = todayIndex()
+  const runsToday = currRoute ? runsOf(currRoute, today).length > 0 : true
+  const shownDay = currRoute ? (runsToday ? today : nextRunDay(currRoute, today)) : today
+  const shownRuns = currRoute && shownDay != null ? runsOf(currRoute, shownDay) : []
+  //the days it actually has buses, worked out from its days and runs together, so what riders
+  //read is always what the timetable does
+  const daysRunning = currRoute ? [0, 1, 2, 3, 4, 5, 6].filter(d => runsOnDay(currRoute, d)) : []
 
   if (loading || !currRoute) {
     return (
@@ -177,7 +190,8 @@ export default function RoutePage() {
         {/* Route info card */}
         <View style={[styles.infoCard, { borderLeftColor: currRoute.color }]}>
           <Text style={[styles.routeTitle, { color: theme.text }]}>{currRoute.info}</Text>
-          <Text style={{ color: theme.textSecondary }}>Run Time: {minutesToClockString(currRoute.runtime.start)} to {minutesToClockString(routeDayEnd(currRoute))}</Text>
+          <Text style={{ color: theme.textSecondary }}>Runs: {daysInWords(daysRunning)}</Text>
+          <Text style={{ color: theme.textSecondary }}>Run Time: {minutesToClockString(shownRuns[0]?.start ?? currRoute.runtime.start)} to {minutesToClockString(shownDay != null ? routeDayEnd(currRoute, shownDay) : currRoute.runtime.end)}{shownDay != null && shownDay !== today ? ` (${DAY_NAMES[shownDay]})` : ''}</Text>
           <Text style={{ color: theme.textSecondary }}>
             Frequency: {currRoute.frequency.length === 2
               ? `${currRoute.frequency[1]} minutes (2 Buses) - ${currRoute.frequency[0]} minutes (1 Bus)`
@@ -241,7 +255,8 @@ export default function RoutePage() {
                   const stopId = feature.properties?.id
                   const stopName = feature.properties?.name
                   const isSkipped = feature.properties?.isSkipped
-                  const matching = allStops.filter((s: any) => s.name === stopName)
+                  //every route's document at this pole, found by pole id rather than by name
+                  const matching = poleMates(allStops.find((s: any) => s.id === stopId) ?? { id: stopId, name: stopName }, allStops)
                   const servedIds = [...new Set(matching.map((s: any) => s.routeId))]
                   const served = servedIds.map((id: string) => allRoutes.find((r: any) => r.id === id)).filter(Boolean)
                   const transferRoutes = [...new Map(matching
@@ -352,19 +367,56 @@ export default function RoutePage() {
             <MapControls cameraRef={cameraRef} onReset={fitToStops} />
         </View>
 
-        {/* Transfer legend */}
+        {/* the key to the dots and icons under each stop. it took the place of the old "Route
+            Transfers" row of coloured dots - transfers are the first thing it explains - and stays
+            folded until asked for, so the list itself carries no words for them */}
         <View style={styles.transferRow}>
-          <Text style={{ color: theme.textSecondary, fontSize: 14 }}>Route Transfers</Text>
-          {['#B91C1C','#1D4ED8','#16A34A','#FDE047','#92400E','#9333EA','#FDBA74'].map((c, i) => (
-            <View key={i} style={[styles.legendDot, { backgroundColor: c }]} />
-          ))}
+          <Pressable
+            accessibilityRole="button"
+            onPress={() => setLegendOpen(v => !v)}
+            accessibilityLabel="Legend"
+            accessibilityState={{ expanded: legendOpen }}
+            hitSlop={10}
+            style={styles.legendToggle}
+          >
+            <Text style={{ color: theme.textSecondary, fontSize: 14 }}>Legend</Text>
+            <SymbolView
+              name={legendOpen ? { ios: 'minus', android: 'remove' } : { ios: 'plus', android: 'add' }}
+              tintColor={theme.textSecondary}
+              size={12}
+            />
+          </Pressable>
         </View>
+        {legendOpen && (
+          <View style={[styles.legendPanel, { backgroundColor: theme.backgroundElement }]}>
+            <View style={styles.legendItem}>
+              <View style={{ flexDirection: 'row', gap: 3, width: 18 }}>
+                <View style={[styles.legendDot, { backgroundColor: '#1D4ED8' }]} />
+                <View style={[styles.legendDot, { backgroundColor: '#16A34A' }]} />
+              </View>
+              <Text style={[styles.legendText, { color: theme.text }]}>Routes you can change to at this stop</Text>
+            </View>
+            {POLE_FEATURES.map(f => (
+              <View key={f.key} style={styles.legendItem}>
+                <View style={{ width: 18, alignItems: 'center' }}>
+                  <SymbolView name={f.icon} tintColor={theme.textSecondary} size={14} />
+                </View>
+                <Text style={[styles.legendText, { color: theme.text }]}>{f.label}</Text>
+              </View>
+            ))}
+            <Text style={{ fontSize: 12, color: theme.textMuted, marginTop: 4 }}>
+              Icons show what HCT has confirmed is at a stop. No icon can also mean it has not been checked yet.
+            </Text>
+          </View>
+        )}
 
         {/* Weekend banner */}
-        {isWeekend && (
+        {!runsToday && (
           <View style={styles.weekendBanner}>
-            <Text style={{ fontSize: 14, fontWeight: '600', color: '#92400E', textAlign: 'center' }}>No bus service on weekends</Text>
-            <Text style={{ fontSize: 12, color: '#B45309', textAlign: 'center', marginTop: 4 }}>Buses run Monday through Friday. Times shown are weekday schedules.</Text>
+            <Text style={{ fontSize: 14, fontWeight: '600', color: '#92400E', textAlign: 'center' }}>This route does not run on {DAY_NAMES[today]}s</Text>
+            <Text style={{ fontSize: 12, color: '#B45309', textAlign: 'center', marginTop: 4 }}>
+              {shownDay != null ? `Times shown are for ${DAY_NAMES[shownDay]}.` : 'This route has no runs scheduled.'}
+            </Text>
           </View>
         )}
 
@@ -373,11 +425,11 @@ export default function RoutePage() {
           {routeStops.map((stop, index) => {
             const skippedSet = new Set(currRoute.skippedStops || [])
             const isSkipped = skippedSet.has(stop.id)
-            const stopTimes = scheduleGenerator(
-              stop.minuteOffset, currRoute.runtime.start, currRoute.runtime.end,
-              currRoute.frequency, currRoute.isDualBus, currRoute.routeStatus, currRoute.runtime.secondStart, currRoute.runtime.secondEnd
-            )
+            //every time a bus reaches this stop on the shown day, from the route's runs
+            const stopTimes = shownDay != null ? stopScheduleOn(currRoute, stop.minuteOffset, shownDay) : []
             const nextArrival = getNextArrivalStatus(stopTimes, routeDayEnd(currRoute))
+            //the next bus is the day's last one here: once it goes there is no other, so it says so
+            const lastBus = runsToday && stopTimes.length > 0 && nextArrival === stopTimes[stopTimes.length - 1]
 
             return (
               <View key={index} style={[styles.stopCard, { borderColor: isSkipped ? theme.textMuted : theme.border }, isSkipped && { opacity: 0.5 }]}>
@@ -385,17 +437,35 @@ export default function RoutePage() {
                   <View style={{ flex: 1 }}>
                     <Text style={{ color: theme.text, fontWeight: 800 }}>{stop.name}</Text>
                     {isSkipped && <Text style={{ fontSize: 11, color: '#ef4444', fontWeight: '500', marginTop: 2 }}>Skipped — detour in effect</Text>}
-                    {transferRoutesOf(stop, allStops, allRoutes).length > 0 && (
-                      <View style={styles.transferDots}>
-                        {transferRoutesOf(stop, allStops, allRoutes).map((r: any) => (
-                          <View key={r.id} style={[styles.legendDot, { backgroundColor: r.color }]} />
-                        ))}
-                      </View>
-                    )}
+                    {/* transfer dots, then a little gap, then what is at the stop - one line, so a
+                        stop with neither takes no extra room */}
+                    {(() => {
+                      const transfers = transferRoutesOf(stop, allStops, allRoutes)
+                      const features = featuresAt(stop, poles)
+                      if (!transfers.length && !features.length) return null
+                      return (
+                        <View
+                          style={styles.transferDots}
+                          accessible
+                          accessibilityLabel={[
+                            transfers.length ? `Transfer to ${transfers.map((r: any) => r.name).join(', ')}` : '',
+                            features.length ? `Has ${features.map(f => f.label.toLowerCase()).join(', ')}` : '',
+                          ].filter(Boolean).join('. ')}
+                        >
+                          {transfers.map((r: any) => (
+                            <View key={r.id} style={[styles.legendDot, { backgroundColor: r.color }]} />
+                          ))}
+                          {transfers.length > 0 && features.length > 0 && <View style={{ width: 6 }} />}
+                          {features.map(f => (
+                            <SymbolView key={f.key} name={f.icon} tintColor={theme.textMuted} size={13} />
+                          ))}
+                        </View>
+                      )
+                    })()}
                   </View>
                   <View style={{ alignItems: 'flex-end' }}>
-                    <Text style={{ fontSize: 11, color: theme.textMuted }}>Next Scheduled</Text>
-                    <Text style={{ fontSize: 14, fontWeight: '500', color: theme.text }}>{isWeekend ? 'No service' : nextArrival}</Text>
+                    <Text style={{ fontSize: 11, color: lastBus ? '#D97706' : theme.textMuted, fontWeight: lastBus ? '700' : '400' }}>{lastBus ? 'Last bus' : 'Next Scheduled'}</Text>
+                    <Text style={{ fontSize: 14, fontWeight: '500', color: theme.text }}>{runsToday ? nextArrival : 'No service'}</Text>
                   </View>
                   <Pressable
                     accessibilityRole="button"
@@ -417,11 +487,11 @@ export default function RoutePage() {
 
                 {expandedStop === stop.id && (
                   <View style={[styles.scheduleWrap, { backgroundColor: theme.backgroundElement }]}>
-                    <Text style={[styles.scheduleLabel, { color: theme.textSecondary }]}>Full Daily Schedule:</Text>
+                    <Text style={[styles.scheduleLabel, { color: theme.textSecondary }]}>{shownDay != null && shownDay !== today ? `${DAY_NAMES[shownDay]}'s Schedule:` : 'Full Daily Schedule:'}</Text>
                     <View style={styles.timeGrid}>
                       {stopTimes.map((time: string, ti: number) => (
-                        <View key={ti} style={[styles.timePill, { backgroundColor: theme.background, borderColor: theme.border }]}>
-                          <Text style={{ fontSize: 13, color: theme.textSecondary }}>{time}</Text>
+                        <View key={ti} style={[styles.timePill, { backgroundColor: theme.background, borderColor: ti === stopTimes.length - 1 ? '#D97706' : theme.border }]}>
+                          <Text style={{ fontSize: 13, color: theme.textSecondary }}>{time}{ti === stopTimes.length - 1 ? ' · Last' : ''}</Text>
                         </View>
                       ))}
                     </View>
@@ -476,7 +546,11 @@ const styles = StyleSheet.create({
   stopListBorder: { borderLeftWidth: 2, paddingLeft: 16, marginHorizontal: 24 },
   stopCard: { borderBottomWidth: 1, borderRadius: 8, padding: 12, marginBottom: 12 },
   stopMain: { flexDirection: 'row', alignItems: 'center', gap: 8 },
-  transferDots: { flexDirection: 'row', flexWrap: 'wrap', gap: 6, marginTop: 4 },
+  transferDots: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 6, marginTop: 4 },
+  legendToggle: { flexDirection: 'row', alignItems: 'center', gap: 6 },
+  legendPanel: { marginHorizontal: 24, marginTop: -6, marginBottom: 16, padding: 14, borderRadius: 14, gap: 8 },
+  legendItem: { flexDirection: 'row', alignItems: 'center', gap: 10 },
+  legendText: { fontSize: 13 },
   expandBtn: { width: 24, height: 24, alignItems: 'center', justifyContent: 'center' },
   scheduleWrap: { marginTop: 12, padding: 12, borderRadius: 8 },
   scheduleLabel: { fontSize: 14, fontWeight: '600', marginBottom: 8 },

@@ -30,7 +30,7 @@ export default function RoutesPage() {
   const activeSpecials = visible.filter((r: any) => r.isSpecial)
   const regularRoutes = visible.filter((r: any) => !r.isSpecial)
 
-  const renderRouteCard = (route: any) => {
+  const renderRouteCard = (route: any, index: number) => {
     //black or white, whichever reads better on this route's colour (see utils/contrast.ts)
     const onRoute = readableTextColor(route.color, theme.text)
     return (
@@ -43,6 +43,7 @@ export default function RoutesPage() {
         { borderColor: route.color, backgroundColor: route.color},
         //suspended routes stay in the list, faded. hiding one would read as the app losing it
         route.outOfService && { opacity: 0.55 },
+        index > 0 && styles.cardShadow,
       ]}
     >
 
@@ -131,12 +132,13 @@ const styles = StyleSheet.create({
     paddingHorizontal: 20,
     paddingVertical: 25,
     minHeight: 80,
-    height: 150,
+    height: 180,
     gap: 12,
     borderTopLeftRadius: 0,
     borderBottomLeftRadius: 0,
     borderBottomRightRadius: 0,
   },
+  cardShadow: {boxShadow: '0 -8px 12px rgba(0,0,0,0.35)',},
   colorDot: { width: 20, height: 20, borderRadius: 6 },
   nameCol: { flex: 1, gap: 4 },
   routeName: { fontSize: 28, fontFamily: fonts.heading4 },
