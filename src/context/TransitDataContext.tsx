@@ -7,6 +7,8 @@ type TransitDataContextType = {
   routes: any[]
   allStops: any[]
   busDocs: any[]
+  //the physical stops, with what is at each one (a bench, a shelter). stops point at them by poleId
+  poles: any[]
   loading: boolean
   lastUpdated: number | null
   isStale: boolean
@@ -22,7 +24,9 @@ type TransitDataContextType = {
   refresh: () => Promise<boolean>
 }
 
-const CACHE_KEY = 'transitSnapshot.v2'
+//v3 added poles. a new key, so a phone holding a v2 copy (which has none) fetches once rather than
+//going a week without them
+const CACHE_KEY = 'transitSnapshot.v3'
 const BUS_DOCS_MAX_AGE_MS = 6 * 60 * 60 * 1000
 //a week, not a day. this forced re-read of every route, stop and bus (over two hundred documents) was
 //the safety net from before dispatch had a way to say something changed. it has one now: every
@@ -33,7 +37,7 @@ const BUS_DOCS_MAX_AGE_MS = 6 * 60 * 60 * 1000
 const CACHE_STALE_MS = 7 * 24 * 60 * 60 * 1000
 
 const TransitDataContext = createContext<TransitDataContextType>({
-  routes: [], allStops: [], busDocs: [], loading: true,
+  routes: [], allStops: [], busDocs: [], poles: [], loading: true,
   lastUpdated: null, isStale: false, freshFromAdminAt: null,
   updateNoticeShownFor: null, markUpdateNoticeShown: () => {}, faresVersion: null, refresh: async () => false,
 })
@@ -42,6 +46,7 @@ export function TransitDataProvider({ children }: { children: React.ReactNode })
   const [routes, setRoutes] = useState<any[]>([])
   const [allStops, setAllStops] = useState<any[]>([])
   const [busDocs, setBusDocs] = useState<any[]>([])
+  const [poles, setPoles] = useState<any[]>([])
   const [loading, setLoading] = useState(true)
   const [lastUpdated, setLastUpdated] = useState<number | null>(null)
   const [isStale, setIsStale] = useState(false)
@@ -56,10 +61,11 @@ export function TransitDataProvider({ children }: { children: React.ReactNode })
   //stops as if that were the real answer. that empty list was then shown and saved over the good
   //copy on the phone. FromServer fails outright with no signal, and every caller keeps what it has
   const fetchFromFirestore = useCallback(async () => {
-    const [routesSnap, stopsSnap, busesSnap] = await Promise.all([
+    const [routesSnap, stopsSnap, busesSnap, polesSnap] = await Promise.all([
       getDocsFromServer(collection(db, "routes")),
       getDocsFromServer(collection(db, "stops")),
       getDocsFromServer(collection(db, "buses")),
+      getDocsFromServer(collection(db, "poles")),
     ])
 
     const r: any[] = []
@@ -68,16 +74,19 @@ export function TransitDataProvider({ children }: { children: React.ReactNode })
     stopsSnap.forEach((doc) => s.push({ ...doc.data(), id: doc.id }))
     const b: any[] = []
     busesSnap.forEach((doc) => b.push({ id: doc.id, ...doc.data() }))
+    const p: any[] = []
+    polesSnap.forEach((doc) => p.push({ ...doc.data(), id: doc.id }))
 
     const savedAt = Date.now()
     setRoutes(r)
     setAllStops(s)
     setBusDocs(b)
+    setPoles(p)
     setLastUpdated(savedAt)
     setIsStale(false)
 
     try {
-      await AsyncStorage.setItem(CACHE_KEY, JSON.stringify({ routes: r, stops: s, buses: b, savedAt }))
+      await AsyncStorage.setItem(CACHE_KEY, JSON.stringify({ routes: r, stops: s, buses: b, poles: p, savedAt }))
     } catch (error) {
       console.log('could not write transit cache:', error)
     }
@@ -120,15 +129,19 @@ export function TransitDataProvider({ children }: { children: React.ReactNode })
     let cancelled = false
 
     async function load() {
+      //the copy saved under the old key is never read again - drop it rather than leave a few
+      //hundred kilobytes sitting on the phone
+      AsyncStorage.removeItem('transitSnapshot.v2').catch(() => {})
       try {
         const cached = await AsyncStorage.getItem(CACHE_KEY)
         let isCacheValid = false
         let needsBusDocs = false
 
         if (cached && !cancelled) {
-          const { routes: r, stops: s, buses: b, savedAt } = JSON.parse(cached)
+          const { routes: r, stops: s, buses: b, poles: p, savedAt } = JSON.parse(cached)
           setRoutes(r ?? [])
           setAllStops(s ?? [])
+          setPoles(p ?? [])
           // Between 6 and 24 hours old the cache counts as valid (so nothing is fetched below) but
           // the bus docs are dropped here. That left the app opening with no bus docs and nothing
           // to refill them until someone pressed refresh. Flag it so they are fetched below.
@@ -205,12 +218,12 @@ export function TransitDataProvider({ children }: { children: React.ReactNode })
     const savedAt = lastUpdated ?? Date.now()
     AsyncStorage.setItem(
       CACHE_KEY,
-      JSON.stringify({ routes, stops: allStops, buses: busDocs, savedAt })
+      JSON.stringify({ routes, stops: allStops, buses: busDocs, poles, savedAt })
     ).catch(error => console.log('could not write transit cache:', error))
-  }, [routes, allStops, busDocs, loading, lastUpdated])
+  }, [routes, allStops, busDocs, poles, loading, lastUpdated])
 
   return (
-    <TransitDataContext.Provider value={{ routes, allStops, busDocs, loading, lastUpdated, isStale, freshFromAdminAt, updateNoticeShownFor, markUpdateNoticeShown: setUpdateNoticeShownFor, faresVersion, refresh }}>
+    <TransitDataContext.Provider value={{ routes, allStops, busDocs, poles, loading, lastUpdated, isStale, freshFromAdminAt, updateNoticeShownFor, markUpdateNoticeShown: setUpdateNoticeShownFor, faresVersion, refresh }}>
       {children}
     </TransitDataContext.Provider>
   )
