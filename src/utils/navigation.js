@@ -1090,6 +1090,12 @@ export const reconstructJourney = (k, parents, targetStopId, timetable, stopById
                 boardStop: stopById[p.boardStop].name,
                 alightStop: stopById[currentStop].name,
                 stops: legStops,
+                //the minute this bus reaches each of those stops. a rider who says they are already on
+                //the bus somewhere along the leg is timed from the stop they are at, not from boarding
+                stopTimes: trip.stopTimes.slice(boardIdx, alightIdx + 1),
+                //which run of the bus this is, so the trip screen can find when this same bus reaches
+                //a different stop if the rider would rather catch it there
+                tripId: p.via,
                 departsAtMin: boardTime,
                 departsAt: minutesToClockString(boardTime), // Formatted string for UI
                 waitMin: Math.max(0, boardTime - arrivalAtPole), // Wait at the pole

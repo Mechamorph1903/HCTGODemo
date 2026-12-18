@@ -23,6 +23,7 @@ import { useDebounce } from '@/hooks/debounce'
 import { useLiveBuses } from '@/context/BusPositionsContext'
 import { useTheme } from '@/hooks/use-theme'
 import HelpButton from '@/components/HelpButton'
+import { fonts } from '@/constants/fonts'
 import TripItinerary from '@/components/TripItinerary'
 import { routeLabel } from '@/utils/routeNames'
 import { loadRecentDestinations, saveRecentDestinations, recordDestination, recentForDisplay } from '@/utils/recentDestinations'
@@ -31,7 +32,8 @@ import { useMapStyleURL } from '@/hooks/useMapStyle'
 import MapControls, { MAP_ORNAMENTS } from '@/components/MapControls'
 import { subscribeToTripLocation, startTripLocationUpdates, stopTripLocationUpdates } from '@/tasks/liveLocationTask'
 import {
-  segmentTarget, evaluateAdvance, liveLegArrival, rideAlertFor,
+  segmentTarget, evaluateAdvance, liveLegArrival, rideAlertFor, busApproachAlertFor, upcomingBoarding,
+  midRideAnchor, anchoredArrival, reboardChoices, reboardSegment, arrivalRadius,
   ARRIVE_RADIUS_MAX_M, REPLAN_DISTANCE_M, DWELL_SAMPLES,
 } from '@/utils/tripProgress'
 import { buildRideTrack, stepRide, rideProgress } from '@/utils/rideTracker'
@@ -274,6 +276,17 @@ export default function Trip() {
     return snapped
   }
 
+  //the drawn line for a ride and where each of its stops sits along it. planTrip does this to every
+  //ride it plans, and a ride rebuilt from a different stop needs exactly the same
+  const rideShapeOf = (seg: any) => {
+    const route = routeLookup[seg.mode]
+    const shape = route?.detourShapePoints?.length ? route.detourShapePoints : route?.shapePoints
+    if (!shape?.length) return { coords: seg.stops.map((s: any) => [s.coords[1], s.coords[0]]), stopMeters: undefined }
+    const legStops = seg.stops.map((s: any) => ({ id: s.id, lat: s.coords[0], lng: s.coords[1] }))
+    const snapped = snappedStopsFor(route, shape)
+    return { coords: rideShapeCoords(shape, legStops, snapped), stopMeters: rideStopMeters(shape, legStops, snapped) }
+  }
+
   //the change onto a bus leg, in words. a transfer is part of the bus leg it leads to rather than
   //a step of its own (see foldTransfers in navigation.js), so every place a bus leg is drawn says
   //it the same way: "change here" at a shared pole, a short walk when the stops are apart
@@ -412,9 +425,23 @@ export default function Trip() {
   //would have got them there
   const [boardedAt, setBoardedAt] = useState<number | null>(null)
 
+  //set when the rider says they are already on the bus from the walk before it. there is no knowing
+  //when they actually got on, so this leg is not re-timed from a boarding moment, which would add the
+  //whole ride on top of the part already behind them
+  const [joinedMidRide, setJoinedMidRide] = useState(false)
+  //the "already on the bus" tap moves to the next leg, and the reset below runs for that leg - so the
+  //tap leaves its answer here for the reset to pick up, rather than being wiped by it
+  const boardOnNextLegRef = useRef(false)
+  //for that rider, the stop the ride is timed from and when the bus was there - see midRideAnchor
+  const [rideAnchor, setRideAnchor] = useState<{ stop: number, atMs: number } | null>(null)
+
   //every leg is a fresh boarding decision
   useEffect(() => {
-    setRidingOverride(null)
+    const alreadyAboard = boardOnNextLegRef.current
+    boardOnNextLegRef.current = false
+    setRidingOverride(alreadyAboard ? true : null)
+    setJoinedMidRide(alreadyAboard)
+    setRideAnchor(null)
     setSawVehicleSpeed(false)
     setProgressedStops(false)
     setBoardedAt(null)
@@ -449,9 +476,164 @@ export default function Trip() {
 
   //this leg re-timed from the actual boarding. only this leg: the next connection is still a
   //scheduled bus, which the timetable decides however early this one gets in
+  //a rider who got on before telling the app is timed from the stops the ride passes instead, using
+  //the timetable minutes between them
+  useEffect(() => {
+    if (!joinedMidRide || !rideTrack || !ride?.started || !activeSegment?.stopTimes) return
+    const { passed } = rideProgress(rideTrack, ride)
+    setRideAnchor((prev) => midRideAnchor(prev, {
+      passed,
+      meters: ride.meters,
+      stopMeters: rideTrack.stopMeters,
+      stopTimes: activeSegment.stopTimes,
+      atMs: Date.now(),
+    }))
+  }, [joinedMidRide, rideTrack, ride])
+
   const liveArrival = isRiding && activeSegment?.mode !== 'walk'
-    ? liveLegArrival(boardedAt, activeSegment)
+    ? (joinedMidRide ? anchoredArrival(rideAnchor, activeSegment?.stopTimes) : liveLegArrival(boardedAt, activeSegment))
     : null
+
+  //the bus the rider is heading for or waiting on, if any - see utils/tripProgress. null once aboard
+  const boardingSegment = tripStarted && selectedOption
+    ? upcomingBoarding(selectedOption.segments, activeSegmentIndex, isRiding)
+    : null
+  const boardingLeg = boardingSegment ? selectedOption.segments.indexOf(boardingSegment) : -1
+
+  //the walk to a stop moves on by itself only when the rider reaches the end of the drawn line. that
+  //is never guessed from speed: someone on a scooter or a bike moves at bus speed and would be put on
+  //the bus while still riding to the stop. so getting past the walk early is the rider's call
+  const skipWalk = (alreadyOnBus: boolean) => {
+    if (activeSegment?.mode !== 'walk' || boardingLeg !== activeSegmentIndex + 1) return
+    //re-anchored here the same way an arrival would, so the next leg's checks start from this spot
+    advanceAnchorRef.current = liveUserLocation ? [liveUserLocation[0], liveUserLocation[1]] : null
+    inRangeCountRef.current = 0
+    boardOnNextLegRef.current = alreadyOnBus
+    setActiveSegmentIndex(activeSegmentIndex + 1)
+  }
+
+  //the undo for skipWalk, or for a walk that ended on its own too early. back on the walk, the
+  //arrival check starts again from here, so standing still at the stop does not jump straight
+  //forward again - the rider moves on with "I'm at the stop" or by walking the rest of the way
+  const canGoBackToWalk = tripStarted && !!selectedOption && activeSegment?.mode !== 'walk' && !isRiding
+    && selectedOption.segments[activeSegmentIndex - 1]?.mode === 'walk'
+  const backToWalk = () => {
+    if (!canGoBackToWalk) return
+    advanceAnchorRef.current = liveUserLocation ? [liveUserLocation[0], liveUserLocation[1]] : null
+    inRangeCountRef.current = 0
+    setActiveSegmentIndex(activeSegmentIndex - 1)
+  }
+
+  //--- catching the same bus at a different stop ---
+  //only while walking to the stop, and only for the bus at the end of that walk - see reboardChoices.
+  //it is the same bus, so nothing after it in the trip moves
+  const stopsById = useMemo(() => Object.fromEntries(allStops.map((s: any) => [s.id, s])), [allStops])
+  const nowMinOf = (ms: number) => {
+    const d = new Date(ms)
+    return d.getHours() * 60 + d.getMinutes() + d.getSeconds() / 60
+  }
+  const otherStops = useMemo(() => {
+    if (activeSegment?.mode !== 'walk' || boardingLeg !== activeSegmentIndex + 1 || !liveUserLocation) return []
+    return reboardChoices({
+      segment: selectedOption.segments[boardingLeg],
+      timetable,
+      stopsById,
+      position: liveUserLocation,
+      nowMin: nowMinOf(Date.now()),
+      maxMeters: MAX_WALK_METERS,
+    })
+  }, [activeSegment, boardingLeg, activeSegmentIndex, liveUserLocation, selectedOption, timetable, stopsById, nowTick])
+  const [showOtherStops, setShowOtherStops] = useState(false)
+  //one of those stops, tapped on the map - the same choices as the list, shown where they are,
+  //because a list of names is no help to someone who can see the stop across the road but not its name
+  const [pickedStop, setPickedStop] = useState<any>(null)
+  const otherStopsGeoJSON = useMemo(() => ({
+    type: 'FeatureCollection' as const,
+    features: otherStops.map((c: any) => ({
+      type: 'Feature' as const,
+      properties: { id: c.stopId, catchable: c.catchable, color: routeLookup[selectedOption?.segments[boardingLeg]?.mode]?.color ?? '#888' },
+      geometry: { type: 'Point' as const, coordinates: [c.coords[1], c.coords[0]] },
+    })),
+  }), [otherStops, routeLookup, selectedOption, boardingLeg])
+
+  //a rider who walks up to one of those stops instead of the planned one is offered it, never moved
+  //onto it: a walk to the planned stop can go straight past another stop for the same bus, and
+  //someone just passing it would have their trip changed under them. two fixes in a row at the
+  //stop, like every arrival in the app, so one stray fix cannot offer it
+  const [standingAt, setStandingAt] = useState<any>(null)
+  const standingRef = useRef<{ id: string | null, count: number }>({ id: null, count: 0 })
+  useEffect(() => {
+    const nowMin = nowMinOf(Date.now())
+    const here = otherStops.find((c: any) => c.meters <= arrivalRadius(liveAccuracy) && c.busAtMin >= nowMin)
+    const prev = standingRef.current
+    const count = here ? (here.stopId === prev.id ? prev.count + 1 : 1) : 0
+    standingRef.current = { id: here?.stopId ?? null, count }
+    setStandingAt(here && count >= DWELL_SAMPLES ? here : null)
+  }, [otherStops])
+
+  //every leg starts with the list closed and nothing offered
+  useEffect(() => {
+    setShowOtherStops(false)
+    setPickedStop(null)
+    setStandingAt(null)
+    standingRef.current = { id: null, count: 0 }
+  }, [activeSegmentIndex])
+
+  //the walk and the ride rebuilt around the chosen stop. a rider already standing there goes
+  //straight on to waiting for the bus; anyone else gets a walk to it, with real walking directions
+  //fetched the same way the plan's own walks are
+  const reboard = (choice: any, alreadyThere: boolean) => {
+    if (!selectedOption || !liveUserLocation || boardingLeg !== activeSegmentIndex + 1) return
+    const segs = selectedOption.segments
+    const walk = segs[activeSegmentIndex]
+    const readyAt = nowMinOf(Date.now()) + (alreadyThere ? 0 : choice.walkMin)
+    const rebuilt = reboardSegment(segs[boardingLeg], timetable, stopsById, choice, readyAt)
+    if (!rebuilt) return
+
+    const ride = { ...rebuilt, ...rideShapeOf(rebuilt), departsAt: minutesToClockString(rebuilt.departsAtMin) }
+    const from = [liveUserLocation[1], liveUserLocation[0]]
+    const to = [choice.coords[1], choice.coords[0]]
+    const newWalk = {
+      ...walk,
+      to: choice.name,
+      minutes: alreadyThere ? 0 : choice.walkMin,
+      walkFrom: from,
+      walkTo: to,
+      geometry: { type: 'LineString', coordinates: [from, to] },
+      steps: undefined,
+      walkDetail: false,
+    }
+    const next = { ...selectedOption, segments: segs.map((s: any, i: number) => i === activeSegmentIndex ? newWalk : i === boardingLeg ? ride : s) }
+
+    //the heads-up for the bus is about a different stop now, so it may be said again
+    for (const key of [...saidOnTripRef.current]) if (key.startsWith(`${boardingLeg}:bus:`)) saidOnTripRef.current.delete(key)
+
+    setActiveTrip(next)
+    //the list and the map card were about the old stop; they open fresh for the new one
+    setShowOtherStops(false)
+    setPickedStop(null)
+    if (alreadyThere) {
+      advanceAnchorRef.current = [liveUserLocation[0], liveUserLocation[1]]
+      inRangeCountRef.current = 0
+      setActiveSegmentIndex(boardingLeg)
+      return
+    }
+    hydrateWalkDirections(next).then((hydrated: any) => {
+      if (hydrated !== next) setActiveTrip((cur: any) => (cur === next ? hydrated : cur))
+    })
+  }
+
+  const confirmReboard = (choice: any) => {
+    const route = routeLabel(routeLookup[selectedOption.segments[boardingLeg]?.mode]) || 'the bus'
+    Alert.alert(
+      `Catch ${route} at ${choice.name}?`,
+      `${choice.walkMin} min walk. It is the same bus, there at ${minutesToClockString(choice.busAtMin)}, so the rest of your trip stays the same.`,
+      [
+        { text: 'Cancel', style: 'cancel' },
+        { text: 'Switch stop', onPress: () => reboard(choice, false) },
+      ],
+    )
+  }
 
   //what has already been said on this trip, so a moment is announced once however many gps fixes
   //land inside it
@@ -532,13 +714,15 @@ export default function Trip() {
     return rideTrack ? rideProgress(rideTrack, ride).passed : 0
   }, [tripStarted, liveUserLocation, activeSegment, rideTrack, ride])
 
+  //worked out for the bus the rider is about to catch, so it also counts down while they are still
+  //walking to the stop
   const busETA = useMemo(() => {
-    if (!activeSegment || activeSegment.mode === 'walk' || !busPositions.length) return null
-    const route = routeLookup[activeSegment.mode]
+    if (!boardingSegment || !busPositions.length) return null
+    const route = routeLookup[boardingSegment.mode]
     if (!route) return null
 
     const segStops = allStops.filter((s: any) => s.routeId === route.id).sort((a: any, b: any) => a.stopNum - b.stopNum)
-    const boardStop = stopLookup[nodeKey(activeSegment.mode, activeSegment.boardStop)]
+    const boardStop = stopLookup[nodeKey(boardingSegment.mode, boardingSegment.boardStop)]
     if (!boardStop || !segStops.length) return null
 
     const routeBuses = busPositions.filter((bus: any) =>
@@ -561,7 +745,25 @@ export default function Trip() {
     let wrapped = false
     if (minutesAway <= 0) { minutesAway += route.frequency[0]; wrapped = true }
     return { minutes: Math.max(1, Math.round(minutesAway)), wrapped }
-  }, [activeSegment, busPositions, routeLookup, stopLookup, allStops, busDocs, routes])
+  }, [boardingSegment, busPositions, routeLookup, stopLookup, allStops, busDocs, routes])
+
+  //the bus coming, told without the rider having to watch the screen. said once per mark per bus,
+  //the same way the ride alerts are - see busApproachAlertFor
+  useEffect(() => {
+    if (!tripStarted || !boardingSegment || !busETA) return
+    const alert = busApproachAlertFor({
+      leg: boardingLeg,
+      minutesAway: busETA.minutes,
+      wrapped: busETA.wrapped,
+      routeName: routeLabel(routeLookup[boardingSegment.mode]) || boardingSegment.mode,
+      boardStop: boardingSegment.boardStop,
+    }, saidOnTripRef.current)
+    if (!alert) return
+
+    saidOnTripRef.current.add(alert.key)
+    announce(alert.spoken)
+    notifyRider(alert.title, alert.body)
+  }, [tripStarted, boardingLeg, busETA?.minutes, busETA?.wrapped])
 
   const debouncedOrigin = useDebounce(origin, 400)
   const debouncedDestination = useDebounce(destination, 400)
@@ -1191,16 +1393,7 @@ export default function Trip() {
     for (const opt of rawOptions) {
       for (const seg of opt.segments) {
         if (seg.mode !== 'walk' && seg.mode !== 'transfer') {
-          const route = routeLookup[seg.mode]
-          const shape = route?.detourShapePoints?.length ? route.detourShapePoints : route?.shapePoints
-          if (shape?.length) {
-              const legStops = seg.stops.map((s: any) => ({ id: s.id, lat: s.coords[0], lng: s.coords[1] }))
-              const snapped = snappedStopsFor(route, shape)
-              seg.coords = rideShapeCoords(shape, legStops, snapped)
-              seg.stopMeters = rideStopMeters(shape, legStops, snapped)
-          } else {
-              seg.coords = seg.stops.map((s: any) => [s.coords[1], s.coords[0]])
-          }
+          Object.assign(seg, rideShapeOf(seg))
           seg.departsAt = minutesToClockString(seg.departsAtMin)
         }
       }
@@ -1979,6 +2172,7 @@ export default function Trip() {
           style={styles.map}
           styleURL={mapStyleURL}
           {...MAP_ORNAMENTS}
+          onPress={() => { if (pickedStop) setPickedStop(null) }}
           onMapIdle={(state) => {
             if (!tripStarted || !tripBounds || !cameraRef.current) return
             const [lng, lat] = state.properties.center
@@ -2037,6 +2231,60 @@ export default function Trip() {
                 }}
               />
             </MapboxGL.ShapeSource>
+          )}
+
+          {/* the other stops this bus can be caught at, during the walk only. hollow grey when the bus
+              would be gone before the rider got there, so they can see why it is not offered */}
+          {otherStops.length > 0 && (
+            <MapboxGL.ShapeSource
+              id="switch-stops"
+              shape={otherStopsGeoJSON}
+              hitbox={{ width: 24, height: 24 }}
+              onPress={(e: any) => {
+                const id = e.features?.[0]?.properties?.id
+                setPickedStop(otherStops.find((c: any) => c.stopId === id) ?? null)
+              }}
+            >
+              <MapboxGL.CircleLayer
+                id="switch-stops-layer"
+                style={{
+                  circleRadius: 6,
+                  circleColor: ['case', ['get', 'catchable'], '#ffffff', '#94a3b8'],
+                  circleStrokeColor: ['case', ['get', 'catchable'], ['get', 'color'], '#94a3b8'],
+                  circleStrokeWidth: 3,
+                  circleOpacity: ['case', ['get', 'catchable'], 1, 0.5],
+                }}
+              />
+            </MapboxGL.ShapeSource>
+          )}
+
+          {/* the tapped stop, in the same kind of card the home map opens for a stop */}
+          {pickedStop && (
+            <MapboxGL.MarkerView
+              key={`switch-${pickedStop.stopId}`}
+              id={`switch-${pickedStop.stopId}`}
+              coordinate={[pickedStop.coords[1], pickedStop.coords[0]]}
+              anchor={{ x: 0.5, y: 1.15 }}
+            >
+              <View style={[styles.stopPopup, { backgroundColor: theme.backgroundElement }]}>
+                <Text style={{ fontSize: 14, fontWeight: '700', color: theme.text }}>{pickedStop.name}</Text>
+                <Text style={{ fontSize: 12, color: theme.textMuted, marginTop: 2 }}>
+                  {pickedStop.walkMin} min walk · {pickedStop.catchable
+                    ? `bus there ${minutesToClockString(pickedStop.busAtMin)}`
+                    : `bus leaves ${minutesToClockString(pickedStop.busAtMin)}, too soon`}
+                </Text>
+                {pickedStop.catchable && (
+                  <Pressable
+                    accessibilityRole="button"
+                    accessibilityLabel={`Catch the bus at ${pickedStop.name} instead`}
+                    onPress={() => reboard(pickedStop, false)}
+                    style={[styles.actionBtn, { flex: 0, backgroundColor: '#3B82F6', marginTop: 10, paddingVertical: 9 }]}
+                  >
+                    <Text style={[styles.actionText, { color: '#ffffff', fontSize: 13 }]}>Catch it here</Text>
+                  </Pressable>
+                )}
+              </View>
+            </MapboxGL.MarkerView>
           )}
 
           {/* Where the trip starts. The destination has had a flag since the beginning, but
@@ -2293,105 +2541,109 @@ export default function Trip() {
       {/* Live nav card */}
       {tripStarted && selectedOption && (
         <View style={{ marginTop: 16, gap: 12 }}>
-          <View style={[styles.navCard, { backgroundColor: theme.backgroundElement, borderColor: theme.border }]}>
-            <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 12 }}>
-              <Text style={{ fontSize: 13, fontWeight: '600', color: theme.textMuted }}>
-                Step {activeSegmentIndex + 1} of {selectedOption.segments.length}
+          {/* no outline, like the rest of the app: a tinted panel, a heavy title, the live parts as
+              tinted pills, and buttons that are filled rather than boxed */}
+          <View style={[styles.navCard, { backgroundColor: theme.backgroundElement }]}>
+            {/* one bar per step, coloured like the line it is - grey for a walk, the route's colour
+                for a bus - so how far along the trip is reads without counting */}
+            <View style={styles.stepBars} accessible={false}>
+              {selectedOption.segments.map((seg: any, i: number) => (
+                <View
+                  key={i}
+                  style={[styles.stepBar, {
+                    flex: i === activeSegmentIndex ? 2 : 1,
+                    backgroundColor: seg.mode === 'walk' ? theme.textMuted : (routeLookup[seg.mode]?.color ?? '#888'),
+                    opacity: i === activeSegmentIndex ? 1 : i < activeSegmentIndex ? 0.35 : 0.15,
+                  }]}
+                />
+              ))}
+            </View>
+
+            <View style={styles.stepHeader}>
+              <Text style={[styles.stepLabel, { color: theme.textMuted }]}>
+                STEP {activeSegmentIndex + 1} OF {selectedOption.segments.length}
               </Text>
               {proximityStatus?.type === 'arrived' && (
-                <View style={{ backgroundColor: status.successBg, borderWidth: 1, borderColor: status.successBorder, paddingHorizontal: 10, paddingVertical: 3, borderRadius: 999 }}>
-                  <Text style={{ fontSize: 12, fontWeight: '700', color: status.successText }}>Arrived</Text>
+                <View style={[styles.pill, { marginTop: 0, backgroundColor: status.successBg }]}>
+                  <Text style={[styles.pillText, { color: status.successText }]}>Arrived</Text>
                 </View>
               )}
             </View>
 
             {activeSegment?.mode === 'walk' ? (
-              <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12 }}>
-                <View style={[styles.navIcon, { backgroundColor: theme.background }]}>
-                  <SymbolView name={{ ios: 'figure.walk', android: 'directions_walk' }} tintColor={theme.textMuted} size={20} />
-                </View>
-                {/* flex:1 so the text wraps inside the card instead of running off the edge.
-                    walk destinations are mapbox place names and get long — "Hattiesburg
-                    Cultural Center" overflowed where a route name never did */}
-                <View style={{ flex: 1 }}>
-                  <Text style={{ fontSize: 16, fontWeight: '600', color: theme.text }}>
-                    Walk to {activeSegment.to === 'DESTINATION' ? 'your destination' : activeSegment.to}
-                  </Text>
-                  <Text style={{ fontSize: 14, color: theme.textMuted }}>{activeSegment.minutes} min</Text>
-                </View>
+              <View>
+                {/* walk destinations are mapbox place names and get long, so the title wraps
+                    rather than running off the card */}
+                <Text style={[styles.stepTitle, { color: theme.text }]}>
+                  Walk to {activeSegment.to === 'DESTINATION' ? 'your destination' : activeSegment.to}
+                </Text>
+                <Text style={[styles.stepMeta, { color: theme.textMuted }]}>
+                  {activeSegment.minutes} min walk
+                </Text>
+                {/* the bus waiting at the end of this walk, so the rider knows whether to hurry */}
+                {busETA && boardingSegment && (
+                  <View style={[styles.pill, { backgroundColor: '#3B82F61F' }]}>
+                    <SymbolView name={{ ios: 'bus.fill', android: 'directions_bus' }} tintColor="#3B82F6" size={14} />
+                    <Text style={[styles.pillText, { color: '#3B82F6' }]}>
+                      {busETA.wrapped
+                        ? `Next ${routeLabel(routeLookup[boardingSegment.mode])} ~${busETA.minutes} min`
+                        : `${routeLabel(routeLookup[boardingSegment.mode])} ~${busETA.minutes} min from ${boardingSegment.boardStop}`}
+                    </Text>
+                  </View>
+                )}
               </View>
             ) : (
-              <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12 }}>
-                <View style={[styles.navIcon, { backgroundColor: (routeLookup[activeSegment?.mode]?.color ?? '#888') + '20' }]}>
-                  <View style={{ width: 16, height: 16, borderRadius: 8, backgroundColor: routeLookup[activeSegment?.mode]?.color }} />
-                </View>
-                <View style={{ flex: 1 }}>
-                  {/* only until they are aboard - after that the change is behind them */}
-                  {!isRiding && transferLine(activeSegment) && (
-                    <Text style={{ fontSize: 13, fontWeight: '600', color: '#3B82F6', marginBottom: 2 }}>
-                      {transferLine(activeSegment)}
-                    </Text>
-                  )}
-                  <Text style={{ fontSize: 16, fontWeight: '600', color: theme.text }}>
+              <View>
+                {/* only until they are aboard - after that the change is behind them */}
+                {!isRiding && transferLine(activeSegment) && (
+                  <Text style={{ fontSize: 13, fontWeight: '700', color: '#3B82F6', marginBottom: 4 }}>
+                    {transferLine(activeSegment)}
+                  </Text>
+                )}
+                {/* the route the way the Routes tab names it: its colour and its own lettering */}
+                <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
+                  <View style={[styles.stepDot, { backgroundColor: routeLookup[activeSegment?.mode]?.color ?? '#888' }]} />
+                  <Text style={[styles.stepRoute, { color: theme.text }]} numberOfLines={1}>
                     {routeLabel(routeLookup[activeSegment?.mode])}
                   </Text>
-                  <Text style={{ fontSize: 14, color: theme.textMuted }}>
-                    {activeSegment?.stops?.length - 1} stops to {activeSegment?.alightStop} · {activeSegment?.minutes} min
-                  </Text>
-                  {/* only meaningful before boarding — once aboard, the stop count below is the useful number */}
-                  {busETA && !isRiding && (
-                    <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, marginTop: 2 }}>
-                      <SymbolView name={{ ios: 'bus.fill', android: 'directions_bus' }} tintColor="#3B82F6" size={14} />
-                      <Text style={{ fontSize: 14, fontWeight: '500', color: '#3B82F6' }}>
-                        {busETA.wrapped ? `Next bus ~${busETA.minutes} min` : `Bus ~${busETA.minutes} min away`}
-                      </Text>
-                    </View>
-                  )}
-                  {isRiding && (
-                    <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, marginTop: 2 }}>
-                      <SymbolView name={{ ios: 'bus.fill', android: 'directions_bus' }} tintColor="#16A34A" size={14} />
-                      <Text style={{ fontSize: 14, fontWeight: '500', color: '#16A34A', flex: 1 }}>
-                        {liveArrival
-                          ? `On board · off at ${activeSegment?.alightStop} ~${minutesToClockString(liveArrival.arriveMin)}`
-                            + (Math.abs(liveArrival.earlyBy) >= 2
-                              ? ` (${Math.abs(liveArrival.earlyBy)} min ${liveArrival.earlyBy > 0 ? 'early' : 'late'})`
-                              : '')
-                          : 'On board'}
-                      </Text>
-                    </View>
-                  )}
                 </View>
-              </View>
-            )}
-
-            {/* boarding control — confirms or corrects whatever was inferred */}
-            {activeSegment?.mode !== 'walk' && (
-              <Pressable
-                accessibilityRole="button"
-                onPress={() => {
-                  const riding = !isRiding
-                  setRidingOverride(riding)
-                  setBoardedAt(riding ? Date.now() : null)
-                }}
-                style={[styles.boardingBtn, { borderColor: theme.border }]}
-              >
-                <Text style={{ fontSize: 13, fontWeight: '600', color: isRiding ? theme.textMuted : '#3B82F6' }}>
-                  {isRiding ? "Not on the bus?" : "I'm on the bus"}
+                <Text style={[styles.stepMeta, { color: theme.textMuted }]}>
+                  {activeSegment?.stops?.length - 1} stops to {activeSegment?.alightStop} · {activeSegment?.minutes} min
                 </Text>
-              </Pressable>
+                {/* only meaningful before boarding — once aboard, the stop count below is the useful number */}
+                {busETA && !isRiding && (
+                  <View style={[styles.pill, { backgroundColor: '#3B82F61F' }]}>
+                    <SymbolView name={{ ios: 'bus.fill', android: 'directions_bus' }} tintColor="#3B82F6" size={14} />
+                    <Text style={[styles.pillText, { color: '#3B82F6' }]}>
+                      {busETA.wrapped ? `Next bus ~${busETA.minutes} min` : `Bus ~${busETA.minutes} min away`}
+                    </Text>
+                  </View>
+                )}
+                {isRiding && (
+                  <View style={[styles.pill, { backgroundColor: '#16A34A1F' }]}>
+                    <SymbolView name={{ ios: 'bus.fill', android: 'directions_bus' }} tintColor="#16A34A" size={14} />
+                    <Text style={[styles.pillText, { color: '#16A34A' }]}>
+                      {liveArrival
+                        ? `On board · off ~${minutesToClockString(liveArrival.arriveMin)}`
+                          + (Math.abs(liveArrival.earlyBy) >= 2
+                            ? ` (${Math.abs(liveArrival.earlyBy)} min ${liveArrival.earlyBy > 0 ? 'early' : 'late'})`
+                            : '')
+                        : 'On board'}
+                    </Text>
+                  </View>
+                )}
+              </View>
             )}
 
             {proximityStatus && ['getOff', 'getOffSoon', 'arrived'].includes(proximityStatus.type) && (
-              <View style={[styles.proximityAlert,
-                proximityStatus.type === 'arrived' ? { backgroundColor: status.successBg, borderColor: status.successBorder } :
-                proximityStatus.type === 'getOff' ? { backgroundColor: status.dangerBg, borderColor: status.dangerBorder } :
-                { backgroundColor: status.warningBg, borderColor: status.warningBorder }
-              ]}>
-                <Text style={[styles.proximityText,
-                  proximityStatus.type === 'arrived' ? { color: status.successText } :
-                  proximityStatus.type === 'getOff' ? { color: status.dangerText } :
-                  { color: status.warningText }
-                ]}>
+              <View style={[styles.proximityAlert, {
+                backgroundColor: proximityStatus.type === 'arrived' ? status.successBg
+                  : proximityStatus.type === 'getOff' ? status.dangerBg : status.warningBg,
+              }]}>
+                <Text style={[styles.proximityText, {
+                  color: proximityStatus.type === 'arrived' ? status.successText
+                    : proximityStatus.type === 'getOff' ? status.dangerText : status.warningText,
+                }]}>
                   {proximityStatus.message}
                 </Text>
               </View>
@@ -2400,12 +2652,130 @@ export default function Trip() {
             {/* alignItems flex-start rather than center so the icon stays level with the first
                 line once the text wraps onto a second one */}
             {proximityStatus?.type === 'riding' && (
-              <View style={{ flexDirection: 'row', alignItems: 'flex-start', gap: 6, marginTop: 8 }}>
+              <View style={{ flexDirection: 'row', alignItems: 'flex-start', gap: 6, marginTop: 12 }}>
                 <SymbolView name={{ ios: 'location.fill', android: 'location_on' }} tintColor={theme.textMuted} size={12} />
                 {/* carries the alight stop name, which is long often enough to need wrapping */}
                 <Text style={{ flex: 1, fontSize: 14, lineHeight: 19, color: theme.textMuted }}>
                   {proximityStatus.message}
                 </Text>
+              </View>
+            )}
+
+            {/* standing at a different stop this bus calls at - see reboard */}
+            {standingAt && activeSegment?.mode === 'walk' && (
+              <View style={[styles.offer, { backgroundColor: '#3B82F61F' }]}>
+                <Text style={{ fontSize: 14, fontWeight: '700', color: theme.text }}>
+                  You're at {standingAt.name}
+                </Text>
+                <Text style={{ fontSize: 13, color: theme.textMuted, marginTop: 2 }}>
+                  The same bus stops here at {minutesToClockString(standingAt.busAtMin)}.
+                </Text>
+                <Pressable
+                  accessibilityRole="button"
+                  onPress={() => reboard(standingAt, true)}
+                  style={[styles.actionBtn, { backgroundColor: '#3B82F6', marginTop: 10 }]}
+                >
+                  <Text style={[styles.actionText, { color: '#ffffff' }]}>Catch it here</Text>
+                </Pressable>
+              </View>
+            )}
+
+            {/* getting past a walk to a stop by hand - see skipWalk. only on a walk with a bus after
+                it; the walk to the destination ends the trip and has nothing to skip to */}
+            {activeSegment?.mode === 'walk' && boardingLeg === activeSegmentIndex + 1 && (
+              <View style={styles.actionRow}>
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityHint="Moves the trip on to waiting for the bus"
+                  onPress={() => skipWalk(false)}
+                  style={[styles.actionBtn, { backgroundColor: theme.background }]}
+                >
+                  <Text style={[styles.actionText, { color: theme.text }]}>I'm at the stop</Text>
+                </Pressable>
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityHint="Skips the walk and follows the ride from here"
+                  onPress={() => skipWalk(true)}
+                  style={[styles.actionBtn, { backgroundColor: theme.background }]}
+                >
+                  <Text style={[styles.actionText, { color: theme.text }]}>I'm already on the bus</Text>
+                </Pressable>
+              </View>
+            )}
+
+            {/* boarding control — confirms or corrects whatever was inferred. back to walking sits
+                beside it until the rider is aboard, for an "I'm at the stop" pressed by mistake */}
+            {activeSegment?.mode !== 'walk' && (
+              <View style={styles.actionRow}>
+                {canGoBackToWalk && (
+                  <Pressable
+                    accessibilityRole="button"
+                    accessibilityHint="Goes back to the walk to the stop"
+                    onPress={backToWalk}
+                    style={[styles.actionBtn, { backgroundColor: theme.background }]}
+                  >
+                    <Text style={[styles.actionText, { color: theme.text }]}>Back to walking</Text>
+                  </Pressable>
+                )}
+                <Pressable
+                  accessibilityRole="button"
+                  onPress={() => {
+                    const riding = !isRiding
+                    setRidingOverride(riding)
+                    setBoardedAt(riding ? Date.now() : null)
+                    //"not on the bus" undoes an "already on the bus" from the walk, and boarding after
+                    //that has a real time again
+                    setJoinedMidRide(false)
+                  }}
+                  style={[styles.actionBtn, { backgroundColor: isRiding ? theme.background : theme.text }]}
+                >
+                  <Text style={[styles.actionText, { color: isRiding ? theme.textMuted : theme.background }]}>
+                    {isRiding ? "Not on the bus?" : "I'm on the bus"}
+                  </Text>
+                </Pressable>
+              </View>
+            )}
+
+            {/* other stops the same bus calls at, for a rider who would rather board somewhere else -
+                closer, a bench, a stop back the way they came. closed until asked for */}
+            {otherStops.length > 0 && (
+              <View style={{ marginTop: 16 }}>
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityState={{ expanded: showOtherStops }}
+                  onPress={() => setShowOtherStops((v) => !v)}
+                  style={styles.stepHeader}
+                >
+                  <Text style={[styles.stepLabel, { color: theme.textMuted }]}>CATCH IT SOMEWHERE ELSE</Text>
+                  <SymbolView
+                    name={{ ios: showOtherStops ? 'chevron.up' : 'chevron.down', android: showOtherStops ? 'expand_less' : 'expand_more' }}
+                    tintColor={theme.textMuted}
+                    size={14}
+                  />
+                </Pressable>
+                {showOtherStops && otherStops.slice(0, 5).map((c: any, i: number) => (
+                  <Pressable
+                    key={c.stopId}
+                    accessibilityRole="button"
+                    disabled={!c.catchable}
+                    onPress={() => confirmReboard(c)}
+                    style={[styles.stopChoice, i > 0 && { borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: theme.border }]}
+                  >
+                    <View style={{ flex: 1 }}>
+                      <Text style={{ fontSize: 15, fontWeight: '600', color: c.catchable ? theme.text : theme.textMuted }} numberOfLines={2}>
+                        {c.name}
+                      </Text>
+                      <Text style={{ fontSize: 13, color: theme.textMuted, marginTop: 2 }}>
+                        {c.walkMin} min walk · {c.catchable
+                          ? `bus there ${minutesToClockString(c.busAtMin)}`
+                          : `bus leaves ${minutesToClockString(c.busAtMin)}, too soon`}
+                      </Text>
+                    </View>
+                    {c.catchable && (
+                      <Text style={{ fontSize: 13, fontWeight: '700', color: '#3B82F6' }}>Switch</Text>
+                    )}
+                  </Pressable>
+                ))}
               </View>
             )}
           </View>
@@ -2492,15 +2862,29 @@ const styles = StyleSheet.create({
   tripBtnEnd: { backgroundColor: '#EF4444' },
   tripBtnText: { color: '#fff', fontSize: 16, fontWeight: '700' },
   weekendBanner: { marginTop: 16, padding: 16, borderRadius: 16, borderWidth: 1 },
-  navCard: { padding: 16, borderRadius: 16, borderWidth: 1 },
-  boardingBtn: { marginTop: 12, paddingVertical: 10, borderRadius: 10, borderWidth: 1, alignItems: 'center' },
+  navCard: { padding: 18, borderRadius: 20 },
+  stepBars: { flexDirection: 'row', gap: 4, marginBottom: 14 },
+  stepBar: { height: 4, borderRadius: 2 },
+  stepHeader: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 6 },
+  stepLabel: { fontSize: 11, fontWeight: '600', letterSpacing: 1.5 },
+  stepTitle: { fontSize: 22, fontWeight: '900', letterSpacing: -0.3 },
+  stepRoute: { flex: 1, fontSize: 22, fontFamily: fonts.heading4 },
+  stepDot: { width: 18, height: 18, borderRadius: 6 },
+  stepMeta: { fontSize: 14, marginTop: 4 },
+  pill: { flexDirection: 'row', alignItems: 'center', alignSelf: 'flex-start', gap: 6, paddingHorizontal: 10, paddingVertical: 6, borderRadius: 12, marginTop: 10 },
+  pillText: { fontSize: 13, fontWeight: '600', flexShrink: 1 },
+  actionRow: { flexDirection: 'row', gap: 8, marginTop: 16 },
+  actionBtn: { flex: 1, paddingVertical: 12, borderRadius: 999, alignItems: 'center' },
+  actionText: { fontSize: 14, fontWeight: '700' },
+  offer: { marginTop: 16, padding: 14, borderRadius: 16 },
+  stopChoice: { flexDirection: 'row', alignItems: 'center', gap: 12, paddingVertical: 12 },
+  stopPopup: { width: 240, paddingHorizontal: 14, paddingVertical: 12, borderRadius: 16 },
   planHeading: { fontSize: 11, fontWeight: '600', letterSpacing: 1.5 },
   destPin: { alignItems: 'center' },
   destPinHead: { width: 28, height: 28, borderRadius: 14, backgroundColor: '#111827', alignItems: 'center', justifyContent: 'center', borderWidth: 2, borderColor: '#ffffff' },
   destPinTail: { width: 2, height: 8, backgroundColor: '#111827' },
   startPinHead: { width: 24, height: 24, borderRadius: 12, backgroundColor: '#ffffff', alignItems: 'center', justifyContent: 'center', borderWidth: 3, borderColor: '#111827' },
   startPinDot: { width: 8, height: 8, borderRadius: 4, backgroundColor: '#111827' },
-  navIcon: { width: 40, height: 40, borderRadius: 12, alignItems: 'center', justifyContent: 'center' },
-  proximityAlert: { marginTop: 12, padding: 12, borderRadius: 12, borderWidth: 1, alignItems: 'center' },
+  proximityAlert: { marginTop: 14, padding: 12, borderRadius: 14, alignItems: 'center' },
   proximityText: { fontSize: 14, fontWeight: '700', textAlign: 'center' },
 })
