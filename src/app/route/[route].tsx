@@ -9,6 +9,7 @@ import { useLiveBuses } from '@/context/BusPositionsContext'
 import { useTransitData } from '@/context/TransitDataContext'
 import { useAuthContext } from '@/context/AuthContext'
 import { buildLineCoords, resolveBusRoute, transferRoutesOf } from '@/utils/navigation'
+import { poleMates } from '@/utils/stopRoutes'
 import { useTheme } from '@/hooks/use-theme'
 import { useStatus } from '@/hooks/use-status'
 import { routeLabel } from '@/utils/routeNames'
@@ -241,7 +242,8 @@ export default function RoutePage() {
                   const stopId = feature.properties?.id
                   const stopName = feature.properties?.name
                   const isSkipped = feature.properties?.isSkipped
-                  const matching = allStops.filter((s: any) => s.name === stopName)
+                  //every route's document at this pole, found by pole id rather than by name
+                  const matching = poleMates(allStops.find((s: any) => s.id === stopId) ?? { id: stopId, name: stopName }, allStops)
                   const servedIds = [...new Set(matching.map((s: any) => s.routeId))]
                   const served = servedIds.map((id: string) => allRoutes.find((r: any) => r.id === id)).filter(Boolean)
                   const transferRoutes = [...new Map(matching

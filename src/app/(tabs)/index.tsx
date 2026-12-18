@@ -11,6 +11,7 @@ import { useLiveBuses } from '@/context/BusPositionsContext'
 import { useTransitData } from '@/context/TransitDataContext'
 import { useAuthContext } from '@/context/AuthContext'
 import { findNearestStops, buildLineCoords, resolveBusRoute, transferRoutesOf, estimateBusETA, distanceMeters } from '@/utils/navigation'
+import { poleMates } from '@/utils/stopRoutes'
 import { routeDayEnd, upcomingPasses, minutesToClockString } from '@/utils/schedule'
 import { readableTextColor } from '@/utils/contrast'
 import { useTheme } from '@/hooks/use-theme'
@@ -128,8 +129,8 @@ export default function Home() {
   //opens the popup for a stop. the map tap and the stop search both come through here, so the
   //popup is worked out the same way whichever one the rider used
   const selectStop = (stop: any) => {
-    //a pole on two routes is two stop documents with the same name: gather every route at it
-    const matching = allStops.filter(s => s.name === stop.name)
+    //a pole on two routes is two stop documents sharing a pole id: gather every route at it
+    const matching = poleMates(stop, allStops)
     const servedIds = [...new Set(matching.map((s: any) => s.routeId))]
     const served = servedIds.map(id => routes.find(r => r.id === id)).filter(Boolean)
     const transferRoutes = [...new Map(matching
@@ -229,8 +230,8 @@ export default function Home() {
       const baseStop = allStops.find((s: any) => s.id === stopId)
       if (!baseStop) return null
       
-      const stopName = baseStop.name
-      const allPoles = allStops.filter((s: any) => s.name === stopName)
+      //every route's document at the favourite's pole
+      const allPoles = poleMates(baseStop, allStops)
       const servedRouteIds = [...new Set(allPoles.map((s: any) => s.routeId))]
       const servedRoutes = servedRouteIds.map(id => routes.find((r: any) => r.id === id)).filter(Boolean)
 
@@ -273,7 +274,7 @@ export default function Home() {
         return { route, etaObj }
       })
 
-      return { stopId, stopName, routeETAs }
+      return { stopId, stopName: baseStop.name, routeETAs }
     }).filter(Boolean)
   }, [profile?.favoriteStops, busPositions, allStops, routes, clock, serviceHalted])
 
