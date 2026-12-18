@@ -4,7 +4,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { useLocalSearchParams, useRouter } from 'expo-router'
 import { SymbolView } from 'expo-symbols'
 import MapboxGL from '@rnmapbox/maps'
-import scheduleGenerator, { minutesToClockString, getNextArrivalStatus, routeDayEnd } from '@/utils/schedule'
+import { minutesToClockString, getNextArrivalStatus, routeDayEnd, stopScheduleOn, runsOf, nextRunDay, todayIndex, DAY_NAMES } from '@/utils/schedule'
 import { useLiveBuses } from '@/context/BusPositionsContext'
 import { useTransitData } from '@/context/TransitDataContext'
 import { useAuthContext } from '@/context/AuthContext'
@@ -97,7 +97,13 @@ export default function RoutePage() {
       }))
   } : null
 
-  const isWeekend = [0, 6].includes(new Date().getDay())
+  //which day's times to show. today, or on a day this route does not run, the next day it does -
+  //a weekday route shows monday's times on a saturday rather than an empty list. the days a route
+  //runs come from its runs (set in the admin), not from a fixed weekend
+  const today = todayIndex()
+  const runsToday = currRoute ? runsOf(currRoute, today).length > 0 : true
+  const shownDay = currRoute ? (runsToday ? today : nextRunDay(currRoute, today)) : today
+  const shownRuns = currRoute && shownDay != null ? runsOf(currRoute, shownDay) : []
 
   if (loading || !currRoute) {
     return (
@@ -181,7 +187,7 @@ export default function RoutePage() {
         {/* Route info card */}
         <View style={[styles.infoCard, { borderLeftColor: currRoute.color }]}>
           <Text style={[styles.routeTitle, { color: theme.text }]}>{currRoute.info}</Text>
-          <Text style={{ color: theme.textSecondary }}>Run Time: {minutesToClockString(currRoute.runtime.start)} to {minutesToClockString(routeDayEnd(currRoute))}</Text>
+          <Text style={{ color: theme.textSecondary }}>Run Time: {minutesToClockString(shownRuns[0]?.start ?? currRoute.runtime.start)} to {minutesToClockString(shownDay != null ? routeDayEnd(currRoute, shownDay) : currRoute.runtime.end)}{shownDay != null && shownDay !== today ? ` (${DAY_NAMES[shownDay]})` : ''}</Text>
           <Text style={{ color: theme.textSecondary }}>
             Frequency: {currRoute.frequency.length === 2
               ? `${currRoute.frequency[1]} minutes (2 Buses) - ${currRoute.frequency[0]} minutes (1 Bus)`
@@ -401,10 +407,12 @@ export default function RoutePage() {
         )}
 
         {/* Weekend banner */}
-        {isWeekend && (
+        {!runsToday && (
           <View style={styles.weekendBanner}>
-            <Text style={{ fontSize: 14, fontWeight: '600', color: '#92400E', textAlign: 'center' }}>No bus service on weekends</Text>
-            <Text style={{ fontSize: 12, color: '#B45309', textAlign: 'center', marginTop: 4 }}>Buses run Monday through Friday. Times shown are weekday schedules.</Text>
+            <Text style={{ fontSize: 14, fontWeight: '600', color: '#92400E', textAlign: 'center' }}>No buses on this route today</Text>
+            <Text style={{ fontSize: 12, color: '#B45309', textAlign: 'center', marginTop: 4 }}>
+              {shownDay != null ? `Times shown are for ${DAY_NAMES[shownDay]}.` : 'This route has no runs scheduled.'}
+            </Text>
           </View>
         )}
 
@@ -413,10 +421,8 @@ export default function RoutePage() {
           {routeStops.map((stop, index) => {
             const skippedSet = new Set(currRoute.skippedStops || [])
             const isSkipped = skippedSet.has(stop.id)
-            const stopTimes = scheduleGenerator(
-              stop.minuteOffset, currRoute.runtime.start, currRoute.runtime.end,
-              currRoute.frequency, currRoute.isDualBus, currRoute.routeStatus, currRoute.runtime.secondStart, currRoute.runtime.secondEnd
-            )
+            //every time a bus reaches this stop on the shown day, from the route's runs
+            const stopTimes = shownDay != null ? stopScheduleOn(currRoute, stop.minuteOffset, shownDay) : []
             const nextArrival = getNextArrivalStatus(stopTimes, routeDayEnd(currRoute))
 
             return (
@@ -453,7 +459,7 @@ export default function RoutePage() {
                   </View>
                   <View style={{ alignItems: 'flex-end' }}>
                     <Text style={{ fontSize: 11, color: theme.textMuted }}>Next Scheduled</Text>
-                    <Text style={{ fontSize: 14, fontWeight: '500', color: theme.text }}>{isWeekend ? 'No service' : nextArrival}</Text>
+                    <Text style={{ fontSize: 14, fontWeight: '500', color: theme.text }}>{runsToday ? nextArrival : 'No service'}</Text>
                   </View>
                   <Pressable
                     accessibilityRole="button"
@@ -475,7 +481,7 @@ export default function RoutePage() {
 
                 {expandedStop === stop.id && (
                   <View style={[styles.scheduleWrap, { backgroundColor: theme.backgroundElement }]}>
-                    <Text style={[styles.scheduleLabel, { color: theme.textSecondary }]}>Full Daily Schedule:</Text>
+                    <Text style={[styles.scheduleLabel, { color: theme.textSecondary }]}>{shownDay != null && shownDay !== today ? `${DAY_NAMES[shownDay]}'s Schedule:` : 'Full Daily Schedule:'}</Text>
                     <View style={styles.timeGrid}>
                       {stopTimes.map((time: string, ti: number) => (
                         <View key={ti} style={[styles.timePill, { backgroundColor: theme.background, borderColor: theme.border }]}>

@@ -12,7 +12,8 @@ import { useTransitData } from '@/context/TransitDataContext'
 import { useAuthContext } from '@/context/AuthContext'
 import { findNearestStops, buildLineCoords, resolveBusRoute, transferRoutesOf, estimateBusETA, distanceMeters } from '@/utils/navigation'
 import { poleMates } from '@/utils/stopRoutes'
-import { routeDayEnd, upcomingPasses, minutesToClockString } from '@/utils/schedule'
+import { featuresAt } from '@/constants/poleFeatures'
+import { routeDayEnd, upcomingPasses, minutesToClockString, runsOf } from '@/utils/schedule'
 import { readableTextColor } from '@/utils/contrast'
 import { useTheme } from '@/hooks/use-theme'
 import HelpButton from '@/components/HelpButton'
@@ -36,7 +37,7 @@ export default function Home() {
   const scrollRef = useRef<ScrollView>(null)
   const mapHeight = Math.round(Dimensions.get('window').height * 0.62)
 
-  const { routes: rawRoutes, allStops, busDocs, refresh} = useTransitData()
+  const { routes: rawRoutes, allStops, busDocs, poles, refresh} = useTransitData()
   const [refreshing, setRefreshing] = useState(false)
   const [isManualRefreshing, setIsManualRefreshing] = useState(false)
 
@@ -139,7 +140,13 @@ export default function Home() {
       .map((r: any) => [r.id, r])).values()]
     const isSkipped = !!routes.find((r: any) => r.id === stop.routeId)?.skippedStops?.includes(stop.id)
 
-    setSelectedStop({ id: stop.id, name: stop.name, served, transferRoutes, isSkipped })
+    //what the pole has (a bench, a shelter) and how to spot it, from its details in the admin. the
+    //staff notes on a pole are left out - they are written for staff, not riders
+    const pole = stop.poleId ? poles.find((p: any) => p.id === stop.poleId) : null
+    const features = featuresAt(stop, poles)
+    const landmark = typeof pole?.landmark === 'string' ? pole.landmark.trim() : ''
+
+    setSelectedStop({ id: stop.id, name: stop.name, served, transferRoutes, isSkipped, features, landmark })
     //the map wants [lng, lat], stops are stored [lat, lng]
     setSelectedStopCoords([stop.coords[1], stop.coords[0]])
   }
@@ -217,7 +224,8 @@ export default function Home() {
     if (!profile?.favoriteStops?.length || !allStops.length) return []
 
     const minutes = clock.getHours() * 60 + clock.getMinutes()
-    const weekday = ![0, 6].includes(clock.getDay())
+    //each route says which days it runs through its runs, so "no service today" is per route now
+    const day = clock.getDay()
     
     // We now return an object so the UI can style the number and text differently!
     const countdown = (mins: number) => {
@@ -237,8 +245,9 @@ export default function Home() {
 
       const routeETAs = servedRoutes.map(route => {
         const pole = allPoles.find((s: any) => s.routeId === route.id)
-        const dayStart = route.runtime?.start ?? 390
-        const dayEnd = route.runtime ? routeDayEnd(route) : 1110
+        const todaysRuns = runsOf(route, day)
+        const dayStart = todaysRuns[0]?.start ?? route.runtime?.start ?? 390
+        const dayEnd = route.runtime || route.runs ? routeDayEnd(route, day) : 1110
         
         let liveEta = null
         let schedEta = null
@@ -246,8 +255,8 @@ export default function Home() {
 
         if (route.outOfService || serviceHalted) {
           etaObj = { value: 'No service', label: '' }
-        } else if (!weekday) {
-          etaObj = { value: 'No weekend service', label: '' }
+        } else if (!todaysRuns.length) {
+          etaObj = { value: 'No service today', label: '' }
         } else if (minutes < dayStart) {
           etaObj = { value: 'Starts ' + minutesToClockString(dayStart), label: '' }
         } else if (minutes > dayEnd) {
@@ -274,9 +283,9 @@ export default function Home() {
         return { route, etaObj }
       })
 
-      return { stopId, stopName: baseStop.name, routeETAs }
+      return { stopId, stopName: baseStop.name, routeETAs, features: featuresAt(baseStop, poles) }
     }).filter(Boolean)
-  }, [profile?.favoriteStops, busPositions, allStops, routes, clock, serviceHalted])
+  }, [profile?.favoriteStops, busPositions, allStops, routes, clock, serviceHalted, poles])
 
   const handleManualRefresh = async () => {
     setIsManualRefreshing(true)
@@ -494,6 +503,9 @@ export default function Home() {
                   <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'flex-start', marginBottom: 4 }}>
                     <View style={{ flex: 1, paddingRight: 8 }}>
                       <Text style={{ fontSize: 14, fontWeight: '700', color: theme.text }}>{selectedStop.name}</Text>
+                      {!!selectedStop.landmark && (
+                        <Text style={{ fontSize: 11, color: theme.textSecondary, marginTop: 2 }}>{selectedStop.landmark}</Text>
+                      )}
                       {selectedStop.isSkipped && (
                         <Text style={{ fontSize: 11, color: '#ef4444', fontWeight: '500', marginTop: 2 }}>Skipped — detour in effect</Text>
                       )}
@@ -518,6 +530,22 @@ export default function Home() {
                       </View>
                     ))}
                   </View>
+
+                  {/* what is at the stop, icon and words, since the popup has the room the route
+                      page's stop list does not */}
+                  {selectedStop.features.length > 0 && (
+                    <View style={{ marginTop: 8, paddingTop: 8, borderTopWidth: 1, borderTopColor: theme.border }}>
+                      <Text style={{ fontSize: 11, color: theme.textMuted, marginBottom: 4 }}>At this stop:</Text>
+                      <View style={{ flexDirection: 'row', flexWrap: 'wrap', columnGap: 10, rowGap: 4 }}>
+                        {selectedStop.features.map((f: any) => (
+                          <View key={`feat-${f.key}`} style={{ flexDirection: 'row', alignItems: 'center', gap: 4, maxWidth: '100%' }}>
+                            <SymbolView name={f.icon} tintColor={theme.textSecondary} size={12} />
+                            <Text style={{ flexShrink: 1, fontSize: 11, color: theme.textSecondary }}>{f.label}</Text>
+                          </View>
+                        ))}
+                      </View>
+                    </View>
+                  )}
 
                   {selectedStop.transferRoutes.length > 0 && (
                     <View style={{ marginTop: 8, paddingTop: 8, borderTopWidth: 1, borderTopColor: theme.border }}>
@@ -564,9 +592,22 @@ export default function Home() {
             <Text style={[styles.favSub, { color: theme.textMuted }]}>Tap the star on any map stop to save it here.</Text>
           )}
           
-          {favoriteStopsData.map(({ stopId, stopName, routeETAs }: any, index: number) => (
+          {favoriteStopsData.map(({ stopId, stopName, routeETAs, features }: any, index: number) => (
             <View key={`fav-stop-${stopId}`}>
-              <Text style={[styles.favName, { color: theme.text, fontSize: 18, marginBottom: 10 }]}>{stopName}</Text>
+              {/* the stop's name, then small icons for what is there - the same icons as the route
+                  page, with the words read out for screen readers */}
+              <View
+                style={{ flexDirection: 'row', alignItems: 'center', flexWrap: 'wrap', gap: 8, marginBottom: 10 }}
+                accessible
+                accessibilityLabel={features.length ? `${stopName}. Has ${features.map((f: any) => f.label.toLowerCase()).join(', ')}` : stopName}
+              >
+                <Text style={[styles.favName, { color: theme.text, fontSize: 18, marginBottom: 0 }]}>{stopName}</Text>
+                {features.length > 0 && (
+                  <View style={{ flexDirection: 'row', alignItems: 'center', gap: 5 }}>
+                    {features.map((f: any) => <SymbolView key={f.key} name={f.icon} tintColor={theme.textMuted} size={13} />)}
+                  </View>
+                )}
+              </View>
               
               <View style={{ gap: 10 }}>
                 {routeETAs.map(({ route, etaObj }: any) => (

@@ -18,7 +18,7 @@ import { usePlaceSearch } from '@/hooks/usePlaceSearch'
 import { loadSavedPlaces, saveSavedPlaces, anchorsOf, SAVED_KINDS, SAVED_LABELS } from '@/utils/savedPlaces'
 import { loadWalkTimes, saveWalkTimes } from '@/utils/walkTimeStore'
 import { useExplorePlaces } from '@/hooks/useExplorePlaces'
-import { minutesToClockString } from '@/utils/schedule'
+import { minutesToClockString, servesDay, firstBusOn, todayIndex } from '@/utils/schedule'
 import { useDebounce } from '@/hooks/debounce'
 import { useLiveBuses } from '@/context/BusPositionsContext'
 import { useTheme } from '@/hooks/use-theme'
@@ -139,7 +139,10 @@ export default function Trip() {
   const [tripBounds, setTripBounds] = useState<[number, number, number, number] | null>(null)
   const busPositions = useLiveBuses()
   const dayNames = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat']
-  const isWeekend = departAt ? [0, 6].includes(departAt.getDay()) : [0, 6].includes(new Date().getDay())
+  //the day the trip is for, and whether any bus runs on it. which days have service comes from the
+  //routes' runs (set in the admin) rather than a fixed weekend
+  const planDay = departAt ? departAt.getDay() : todayIndex()
+  const noServiceDay = !servesDay(routes, planDay)
 
   //how far the rider has to move before their location alone justifies re-planning. below this
   //the trip barely changes, and re-planning costs a full round of Directions calls
@@ -225,8 +228,9 @@ export default function Trip() {
   // const adjacencyList = useMemo(() => buildTransitGraph(groupedStops, routes), [groupedStops, routes])
   //today's searches run on the times buses are really keeping, with any posted delay added. a trip
   //planned for another day runs on the plain schedule
-  const timetable = useMemo(() => timetableBuilder(routes, allStops, { withDelays: true }), [routes, allStops])
-  const scheduledTimetable = useMemo(() => timetableBuilder(routes, allStops), [routes, allStops])
+  //built for the day the trip is on, since runs can differ from day to day
+  const timetable = useMemo(() => timetableBuilder(routes, allStops, { withDelays: true, day: planDay }), [routes, allStops, planDay])
+  const scheduledTimetable = useMemo(() => timetableBuilder(routes, allStops, { day: planDay }), [routes, allStops, planDay])
   const { halted: serviceHalted } = useServiceStatus()
   const transfers = useMemo(() => buildTransfers(allStops), [allStops])
 
@@ -982,7 +986,7 @@ export default function Trip() {
     
     const selectedDate = departAt || new Date()
     setNoArriveByTrip(false)
-    if ([0, 6].includes(selectedDate.getDay())) {
+    if (!servesDay(routes, selectedDate.getDay())) {
       setTripOptions([])
       setOutOfArea(false)
       setLongWalkOnly(false)
@@ -1821,10 +1825,12 @@ export default function Trip() {
 
   //the three ways to pick a time. tapping the one already chosen reopens its picker
   //the first bus of the day, from whichever route starts earliest. 6:00 today, with Blue out first
+  //on a given day, from that day's runs - a route can start later on some days than others
   const firstBusMin = useMemo(() => {
     const starts = routes.filter((r: any) => r.isActive !== false && !r.outOfService).map((r: any) => r.runtime?.start ?? 390)
     return starts.length ? Math.min(...starts) : 390
   }, [routes])
+  const firstBusOnDay = (day: number) => firstBusOn(routes, day) ?? firstBusMin
 
   //where the time picker starts. a little ahead of now while buses are running. outside service -
   //evening, overnight, the weekend - that would only plan a trip with no bus, so it starts at the
@@ -1834,16 +1840,18 @@ export default function Trip() {
     const lead = mode === 'leave' ? 15 : 60
     const proposed = new Date(Date.now() + lead * 60000)
     const minute = proposed.getHours() * 60 + proposed.getMinutes()
-    const weekday = ![0, 6].includes(proposed.getDay())
-    if (weekday && minute >= firstBusMin && minute < SERVICE_END_MIN) return proposed
+    const running = servesDay(routes, proposed.getDay())
+    if (running && minute >= firstBusOnDay(proposed.getDay()) && minute < SERVICE_END_MIN) return proposed
 
     const next = new Date(proposed)
-    //today still counts if it is a weekday and the first bus has not gone yet
-    if (!(weekday && minute < firstBusMin)) {
+    //today still counts if buses run today and the first one has not gone yet. otherwise the next
+    //day with service - checked a week ahead at most, in case no route has any runs at all
+    if (!(running && minute < firstBusOnDay(proposed.getDay()))) {
+      let ahead = 0
       do next.setDate(next.getDate() + 1)
-      while ([0, 6].includes(next.getDay()))
+      while (!servesDay(routes, next.getDay()) && ++ahead < 7)
     }
-    const start = firstBusMin + (mode === 'arrive' ? 60 : 0)
+    const start = firstBusOnDay(next.getDay()) + (mode === 'arrive' ? 60 : 0)
     next.setHours(Math.floor(start / 60), start % 60, 0, 0)
     return next
   }
@@ -2119,7 +2127,7 @@ export default function Trip() {
             />
           )}
 
-          {noArriveByTrip && !isWeekend && departAt && (
+          {noArriveByTrip && !noServiceDay && departAt && (
             <View style={[styles.weekendBanner, { backgroundColor: status.warningBg, borderColor: status.warningBorder }]}>
               <Text style={{ fontSize: 14, fontWeight: '600', color: status.warningText, textAlign: 'center' }}>
                 Nothing gets you there by {minutesToClockString(departAt.getHours() * 60 + departAt.getMinutes())}
@@ -2130,7 +2138,7 @@ export default function Trip() {
             </View>
           )}
 
-          {longWalkOnly && !isWeekend && (
+          {longWalkOnly && !noServiceDay && (
             <View style={[styles.weekendBanner, { backgroundColor: status.warningBg, borderColor: status.warningBorder }]}>
               <Text style={{ fontSize: 14, fontWeight: '600', color: status.warningText, textAlign: 'center' }}>No route without a long walk</Text>
               <Text style={{ fontSize: 12, color: status.warningText, opacity: 0.85, textAlign: 'center', marginTop: 4 }}>
@@ -2139,7 +2147,7 @@ export default function Trip() {
             </View>
           )}
 
-          {outOfArea && !isWeekend && (
+          {outOfArea && !noServiceDay && (
             <View style={[styles.weekendBanner, { backgroundColor: status.warningBg, borderColor: status.warningBorder }]}>
               <Text style={{ fontSize: 14, fontWeight: '600', color: status.warningText, textAlign: 'center' }}>Outside the HCTGo area</Text>
               <Text style={{ fontSize: 12, color: status.warningText, opacity: 0.85, textAlign: 'center', marginTop: 4 }}>
@@ -2148,7 +2156,7 @@ export default function Trip() {
             </View>
           )}
 
-          {pastService && !isWeekend && (
+          {pastService && !noServiceDay && (
             <View style={[styles.weekendBanner, { backgroundColor: status.warningBg, borderColor: status.warningBorder }]}>
               <Text style={{ fontSize: 14, fontWeight: '600', color: status.warningText, textAlign: 'center' }}>No more buses today</Text>
               <Text style={{ fontSize: 12, color: status.warningText, opacity: 0.85, textAlign: 'center', marginTop: 4 }}>
@@ -2157,10 +2165,10 @@ export default function Trip() {
             </View>
           )}
 
-          {isWeekend && (
+          {noServiceDay && (
             <View style={[styles.weekendBanner, { backgroundColor: status.warningBg, borderColor: status.warningBorder }]}>
-              <Text style={{ fontSize: 14, fontWeight: '600', color: status.warningText, textAlign: 'center' }}>No bus service on weekends</Text>
-              <Text style={{ fontSize: 12, color: status.warningText, opacity: 0.85, textAlign: 'center', marginTop: 4 }}>Service runs Monday through Friday</Text>
+              <Text style={{ fontSize: 14, fontWeight: '600', color: status.warningText, textAlign: 'center' }}>No bus service {departAt ? `on ${dayNames[planDay]}` : 'today'}</Text>
+              <Text style={{ fontSize: 12, color: status.warningText, opacity: 0.85, textAlign: 'center', marginTop: 4 }}>Pick another day to plan a trip</Text>
             </View>
           )}
         </>

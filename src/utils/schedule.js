@@ -22,22 +22,105 @@
         ]
     }
 
-    //the next few times a bus is at this stop today, as minutes after midnight, at or after nowMin.
-    //an active delay shifts them exactly as scheduleGenerator does, so a card and the full schedule
-    //never show different times for the same bus. empty once today's last bus has gone
-    export const upcomingPasses = (route, stop, nowMin, count = 2) => {
-        const status = route.routeStatus
-        const delay = status?.status === "Active" && status?.type === "Delay" ? (Number(status.time) || 0) : 0
-        return busesOf(route)
-            .flatMap(bus => passTimesOf(route, stop.minuteOffset + delay, bus))
-            .sort((a, b) => a - b)
-            .filter(t => t >= nowMin)
-            .slice(0, count)
+    //days are numbered the way Date.getDay() numbers them: 0 is Sunday, 6 is Saturday
+    export const todayIndex = () => new Date().getDay()
+
+    //RUNS. a run is one trip around the loop: which bus, and the minute it leaves the first stop.
+    //a stop is reached on that run at start + the stop's minuteOffset, so the offsets still say how
+    //far round the loop each stop is - the runs only say when each trip sets off
+    //
+    //a route with a runs list (made in the admin's Runs section) uses it. each run has the days it
+    //runs on, so a saturday can differ from a weekday, and a run on bus 2 or later only counts while
+    //the extra buses are out (isDualBus) - the same daily switch dispatch already flips
+    //
+    //end, when a run has one, is when that bus is docked: stops past it are not served on that run.
+    //the last run of the day often stops short of the whole loop
+    //
+    //a route with no runs list yet gets its runs worked out from the old fields (busesOf) exactly as
+    //before, on weekdays only - the old fields had no days, and every screen treated the weekend as
+    //no service - so nothing changes for a route until it is switched over
+    export const runsOf = (route, day = todayIndex()) => {
+        if (Array.isArray(route.runs) && route.runs.length) {
+            return route.runs
+                .filter(run => !Array.isArray(run.days) || run.days.includes(day))
+                .filter(run => (run.bus ?? 1) === 1 || route.isDualBus)
+                .map(run => ({ id: run.id, bus: run.bus ?? 1, start: run.start, end: run.end ?? null }))
+                .sort((a, b) => a.start - b.start)
+        }
+        if (day === 0 || day === 6) return []
+        return busesOf(route).flatMap((bus, index) => {
+            const runs = []
+            //the same steps passTimesOf takes, one loop time apart, each docked at the bus's end
+            for (let start = bus.start; start <= bus.end; start += route.frequency[0]) {
+                runs.push({ id: `b${index + 1}-${start}`, bus: index + 1, start, end: bus.end })
+            }
+            return runs
+        }).sort((a, b) => a.start - b.start)
     }
 
-    //the last minute any bus on the route is out, for "ended for the day" and the run time shown
-    export const routeDayEnd = (route) =>
-        busesOf(route).reduce((latest, bus) => Math.max(latest, bus.end), 0)
+    //the minute a run reaches a stop, or null when that bus is docked before it gets there
+    export const runTimeAt = (run, minuteOffset) => {
+        const time = run.start + minuteOffset
+        return run.end != null && time > run.end ? null : time
+    }
+
+    //every minute any bus passes a stop on one day, in order
+    export const stopPassTimes = (route, minuteOffset, day = todayIndex()) =>
+        runsOf(route, day)
+            .map(run => runTimeAt(run, minuteOffset))
+            .filter(time => time != null)
+            .sort((a, b) => a - b)
+
+    //how a route is running today as far as riders are concerned: the delay dispatch has set, if any
+    const activeDelay = (route) => {
+        const status = route.routeStatus
+        return status?.status === "Active" && status?.type === "Delay" ? (Number(status.time) || 0) : 0
+    }
+
+    //a stop's whole day as clock strings, delay included - the timetable on the route page
+    export const stopScheduleOn = (route, minuteOffset, day = todayIndex()) =>
+        stopPassTimes(route, minuteOffset + activeDelay(route), day).map(minutesToClockString)
+
+    //the next few times a bus is at this stop today, as minutes after midnight, at or after nowMin.
+    //an active delay shifts them exactly as stopScheduleOn does, so a card and the full schedule
+    //never show different times for the same bus. empty once today's last bus has gone
+    export const upcomingPasses = (route, stop, nowMin, count = 2) =>
+        stopPassTimes(route, stop.minuteOffset + activeDelay(route))
+            .filter(t => t >= nowMin)
+            .slice(0, count)
+
+    //the last minute any bus on the route is out on a day, for "ended for the day" and the run time
+    //shown. a run with no end of its own finishes a whole loop after it leaves. 0 when nothing runs
+    export const routeDayEnd = (route, day = todayIndex()) =>
+        runsOf(route, day).reduce((latest, run) => Math.max(latest, run.end ?? run.start + route.frequency[0]), 0)
+
+    //whether a route runs at all on a day - a route with weekday runs only has none on a sunday
+    export const runsOnDay = (route, day = todayIndex()) => runsOf(route, day).length > 0
+
+    //a route riders can catch at all: switched on and not pulled from service
+    const inService = (route) => route.isActive !== false && !route.outOfService
+
+    //whether any bus runs anywhere on a day. what "no service today" means now that days come from
+    //each route's runs rather than being every weekday
+    export const servesDay = (routes, day = todayIndex()) => routes.some(route => inService(route) && runsOnDay(route, day))
+
+    //the first day from `day` on (today included) that a route runs, for showing a timetable on a
+    //day it does not. null when it never runs
+    export const nextRunDay = (route, day = todayIndex()) => {
+        for (let ahead = 0; ahead < 7; ahead++) {
+            if (runsOnDay(route, (day + ahead) % 7)) return (day + ahead) % 7
+        }
+        return null
+    }
+
+    //the first bus of a day across every route in service, in minutes after midnight. null when
+    //nothing runs that day
+    export const firstBusOn = (routes, day = todayIndex()) => {
+        const starts = routes.filter(inService).flatMap(route => runsOf(route, day).map(run => run.start))
+        return starts.length ? Math.min(...starts) : null
+    }
+
+    export const DAY_NAMES = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday']
 
     //every minute one bus passes a stop on a single day, in order. one bus is always a full
     //frequency[0] apart - the closer spacing of a dual route comes from the two buses, not from
