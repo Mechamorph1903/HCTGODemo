@@ -37,21 +37,40 @@
     //the last run of the day often stops short of the whole loop
     //
     //a route with no runs list yet gets its runs worked out from the old fields (busesOf) exactly as
-    //before, on weekdays only - the old fields had no days, and every screen treated the weekend as
-    //no service - so nothing changes for a route until it is switched over
+    //before, so nothing changes for a route until it is switched over
+    //
+    //above all of it, the route's own days (route.days, ticked in the admin's Details): a route
+    //does not run on a day it is not set to, whatever its runs say. with no days set, a route with
+    //runs leaves it to them, and one without runs monday to friday - what every screen assumed
+    //before days could be set
+    export const WEEKDAYS = [1, 2, 3, 4, 5]
+    const EVERY_DAY = [0, 1, 2, 3, 4, 5, 6]
+    export const routeDays = (route) => {
+        if (Array.isArray(route.days)) return route.days
+        return Array.isArray(route.runs) && route.runs.length ? EVERY_DAY : WEEKDAYS
+    }
+
+    //a run that is docked the minute it leaves is not a trip at all: it is the bus arriving back at
+    //the first stop to be parked. the old rule made one at the end of every bus's day (blue's 6:00 pm
+    //at its first stop), which riders read as a bus they could still catch - and, once the last time
+    //was marked, as the last bus. so it is never counted, from the runs list or the old fields
+    const isTrip = (run) => run.end == null || run.end > run.start
+
     export const runsOf = (route, day = todayIndex()) => {
+        if (!routeDays(route).includes(day)) return []
         if (Array.isArray(route.runs) && route.runs.length) {
             return route.runs
                 .filter(run => !Array.isArray(run.days) || run.days.includes(day))
                 .filter(run => (run.bus ?? 1) === 1 || route.isDualBus)
                 .map(run => ({ id: run.id, bus: run.bus ?? 1, start: run.start, end: run.end ?? null }))
+                .filter(isTrip)
                 .sort((a, b) => a.start - b.start)
         }
-        if (day === 0 || day === 6) return []
         return busesOf(route).flatMap((bus, index) => {
             const runs = []
-            //the same steps passTimesOf takes, one loop time apart, each docked at the bus's end
-            for (let start = bus.start; start <= bus.end; start += route.frequency[0]) {
+            //the same steps passTimesOf takes, one loop time apart, each docked at the bus's end. one
+            //leaving at the end time itself would be docked as it left, so the steps stop short of it
+            for (let start = bus.start; start < bus.end; start += route.frequency[0]) {
                 runs.push({ id: `b${index + 1}-${start}`, bus: index + 1, start, end: bus.end })
             }
             return runs
@@ -121,6 +140,18 @@
     }
 
     export const DAY_NAMES = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday']
+
+    //a route's days in words: "Every day", "Monday to Friday", or "Monday, Wednesday and Friday".
+    //a run of three or more days in a row reads as a range
+    export const daysInWords = (days) => {
+        const sorted = [...new Set(days)].sort((a, b) => a - b)
+        if (sorted.length === 7) return 'Every day'
+        if (!sorted.length) return 'No days'
+        const consecutive = sorted.every((d, i) => i === 0 || d === sorted[i - 1] + 1)
+        if (consecutive && sorted.length >= 3) return `${DAY_NAMES[sorted[0]]} to ${DAY_NAMES[sorted[sorted.length - 1]]}`
+        const names = sorted.map(d => DAY_NAMES[d])
+        return names.length === 1 ? names[0] : `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}`
+    }
 
     //every minute one bus passes a stop on a single day, in order. one bus is always a full
     //frequency[0] apart - the closer spacing of a dual route comes from the two buses, not from

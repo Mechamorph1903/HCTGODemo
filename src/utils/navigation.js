@@ -844,15 +844,22 @@ export const timetableBuilder = (routes, allStops, { withDelays = false, day = t
             const runs = runsOf(route, weekday);
             runs.forEach((run, runIndex) => {
                 //the second lap is this same bus going round again - its next run that day - so a rider
-                //can stay on through the terminal. after its last run the bus is docked, and the second
-                //lap is never reached. on the old evenly spaced runs this is exactly one loop later
+                //can stay on through the terminal. on the old evenly spaced runs this is exactly one
+                //loop later
                 const next = runs.slice(runIndex + 1).find(other => other.bus === run.bus) ?? null;
+                //and the bus coming back round to the first stop once this run is done, a loop after it
+                //left - so a rider can still get off there on the last run of the day, before the bus
+                //is parked. a run that ends early never gets back
+                const back = { start: run.start + route.frequency[0], end: run.end ?? run.start + route.frequency[0] };
+                const secondLap = (offset) => {
+                    const times = [next && runTimeAt(next, offset), runTimeAt(back, offset)].filter(t => t != null);
+                    return times.length ? Math.min(...times) : null;
+                };
                 const stopTimes = lapStops.map((stop, index) => {
-                    const lap = index >= activeStops.length ? next : run;
                     // a docked bus does not reach stops past its end time. Infinity is never
                     // boarded or arrived at, so RAPTOR needs no change to respect it
                     // the end time is checked before the delay goes on: a late bus still finishes its run
-                    const time = lap ? runTimeAt(lap, stop.minuteOffset) : null;
+                    const time = index >= activeStops.length ? secondLap(stop.minuteOffset) : runTimeAt(run, stop.minuteOffset);
                     if (time == null) return Infinity;
                     return dayOffset === 0 ? time + dayOffset + delay : time + dayOffset;
                 });

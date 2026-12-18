@@ -252,6 +252,7 @@ export default function Home() {
         let liveEta = null
         let schedEta = null
         let etaObj = { value: '', label: '' }
+        let lastBus = false
 
         if (route.outOfService || serviceHalted) {
           etaObj = { value: 'No service', label: '' }
@@ -270,6 +271,8 @@ export default function Home() {
           
           const times = upcomingPasses(route, pole, minutes, 2)
           if (times.length) schedEta = times[0] - minutes
+          //only one more pass here today: the next bus is the last one, and the card says so
+          lastBus = times.length === 1
 
           if (liveEta != null) {
             etaObj = countdown(liveEta)
@@ -280,7 +283,7 @@ export default function Home() {
           }
         }
 
-        return { route, etaObj }
+        return { route, etaObj, lastBus }
       })
 
       return { stopId, stopName: baseStop.name, routeETAs, features: featuresAt(baseStop, poles) }
@@ -610,7 +613,7 @@ export default function Home() {
               </View>
               
               <View style={{ gap: 10 }}>
-                {routeETAs.map(({ route, etaObj }: any) => (
+                {routeETAs.map(({ route, etaObj, lastBus }: any) => (
                   <Pressable
                     accessibilityRole="button"
                     key={`fav-route-${route.id}`}
@@ -624,9 +627,12 @@ export default function Home() {
                       paddingVertical: 4
                     }}
                   >
-                    <Text style={{ flex: 1, fontSize: 16, fontWeight: '600', color: theme.text }}>
-                      {route.name}
-                    </Text>
+                    <View style={{ flex: 1 }}>
+                      <Text style={{ fontSize: 16, fontWeight: '600', color: theme.text }}>
+                        {route.name}
+                      </Text>
+                      {lastBus && <Text style={{ fontSize: 11, fontWeight: '700', color: '#D97706' }}>Last bus today</Text>}
+                    </View>
                     
                     <View style={{ flexDirection: 'row', alignItems: 'baseline', gap: 4 }}>
                       <Text style={{ fontSize: 18, fontWeight: '800', color: theme.text }}>

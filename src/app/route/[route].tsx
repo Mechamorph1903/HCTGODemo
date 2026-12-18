@@ -4,7 +4,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { useLocalSearchParams, useRouter } from 'expo-router'
 import { SymbolView } from 'expo-symbols'
 import MapboxGL from '@rnmapbox/maps'
-import { minutesToClockString, getNextArrivalStatus, routeDayEnd, stopScheduleOn, runsOf, nextRunDay, todayIndex, DAY_NAMES } from '@/utils/schedule'
+import { minutesToClockString, getNextArrivalStatus, routeDayEnd, stopScheduleOn, runsOf, nextRunDay, todayIndex, DAY_NAMES, daysInWords, runsOnDay } from '@/utils/schedule'
 import { useLiveBuses } from '@/context/BusPositionsContext'
 import { useTransitData } from '@/context/TransitDataContext'
 import { useAuthContext } from '@/context/AuthContext'
@@ -104,6 +104,9 @@ export default function RoutePage() {
   const runsToday = currRoute ? runsOf(currRoute, today).length > 0 : true
   const shownDay = currRoute ? (runsToday ? today : nextRunDay(currRoute, today)) : today
   const shownRuns = currRoute && shownDay != null ? runsOf(currRoute, shownDay) : []
+  //the days it actually has buses, worked out from its days and runs together, so what riders
+  //read is always what the timetable does
+  const daysRunning = currRoute ? [0, 1, 2, 3, 4, 5, 6].filter(d => runsOnDay(currRoute, d)) : []
 
   if (loading || !currRoute) {
     return (
@@ -187,6 +190,7 @@ export default function RoutePage() {
         {/* Route info card */}
         <View style={[styles.infoCard, { borderLeftColor: currRoute.color }]}>
           <Text style={[styles.routeTitle, { color: theme.text }]}>{currRoute.info}</Text>
+          <Text style={{ color: theme.textSecondary }}>Runs: {daysInWords(daysRunning)}</Text>
           <Text style={{ color: theme.textSecondary }}>Run Time: {minutesToClockString(shownRuns[0]?.start ?? currRoute.runtime.start)} to {minutesToClockString(shownDay != null ? routeDayEnd(currRoute, shownDay) : currRoute.runtime.end)}{shownDay != null && shownDay !== today ? ` (${DAY_NAMES[shownDay]})` : ''}</Text>
           <Text style={{ color: theme.textSecondary }}>
             Frequency: {currRoute.frequency.length === 2
@@ -409,7 +413,7 @@ export default function RoutePage() {
         {/* Weekend banner */}
         {!runsToday && (
           <View style={styles.weekendBanner}>
-            <Text style={{ fontSize: 14, fontWeight: '600', color: '#92400E', textAlign: 'center' }}>No buses on this route today</Text>
+            <Text style={{ fontSize: 14, fontWeight: '600', color: '#92400E', textAlign: 'center' }}>This route does not run on {DAY_NAMES[today]}s</Text>
             <Text style={{ fontSize: 12, color: '#B45309', textAlign: 'center', marginTop: 4 }}>
               {shownDay != null ? `Times shown are for ${DAY_NAMES[shownDay]}.` : 'This route has no runs scheduled.'}
             </Text>
@@ -424,6 +428,8 @@ export default function RoutePage() {
             //every time a bus reaches this stop on the shown day, from the route's runs
             const stopTimes = shownDay != null ? stopScheduleOn(currRoute, stop.minuteOffset, shownDay) : []
             const nextArrival = getNextArrivalStatus(stopTimes, routeDayEnd(currRoute))
+            //the next bus is the day's last one here: once it goes there is no other, so it says so
+            const lastBus = runsToday && stopTimes.length > 0 && nextArrival === stopTimes[stopTimes.length - 1]
 
             return (
               <View key={index} style={[styles.stopCard, { borderColor: isSkipped ? theme.textMuted : theme.border }, isSkipped && { opacity: 0.5 }]}>
@@ -458,7 +464,7 @@ export default function RoutePage() {
                     })()}
                   </View>
                   <View style={{ alignItems: 'flex-end' }}>
-                    <Text style={{ fontSize: 11, color: theme.textMuted }}>Next Scheduled</Text>
+                    <Text style={{ fontSize: 11, color: lastBus ? '#D97706' : theme.textMuted, fontWeight: lastBus ? '700' : '400' }}>{lastBus ? 'Last bus' : 'Next Scheduled'}</Text>
                     <Text style={{ fontSize: 14, fontWeight: '500', color: theme.text }}>{runsToday ? nextArrival : 'No service'}</Text>
                   </View>
                   <Pressable
@@ -484,8 +490,8 @@ export default function RoutePage() {
                     <Text style={[styles.scheduleLabel, { color: theme.textSecondary }]}>{shownDay != null && shownDay !== today ? `${DAY_NAMES[shownDay]}'s Schedule:` : 'Full Daily Schedule:'}</Text>
                     <View style={styles.timeGrid}>
                       {stopTimes.map((time: string, ti: number) => (
-                        <View key={ti} style={[styles.timePill, { backgroundColor: theme.background, borderColor: theme.border }]}>
-                          <Text style={{ fontSize: 13, color: theme.textSecondary }}>{time}</Text>
+                        <View key={ti} style={[styles.timePill, { backgroundColor: theme.background, borderColor: ti === stopTimes.length - 1 ? '#D97706' : theme.border }]}>
+                          <Text style={{ fontSize: 13, color: theme.textSecondary }}>{time}{ti === stopTimes.length - 1 ? ' · Last' : ''}</Text>
                         </View>
                       ))}
                     </View>
