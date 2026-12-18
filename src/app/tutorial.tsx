@@ -91,6 +91,10 @@ const TOPICS: Topic[] = [
       'Each option shows the buses, the walk at each end, and when you would arrive.',
       'Open an option for step-by-step walking directions.',
       'Start the trip and the app follows along, telling you when to get off.',
+      'Your phone buzzes when your bus is about 5 minutes away, and again at 2, even while you are still walking to the stop.',
+      'Rather catch the bus at a different stop? While walking, open Catch it somewhere else on the trip card, or tap a stop on the map, and pick Catch it here. It is the same bus, so the rest of your trip stays the same.',
+      'Walk up to a different stop the bus calls at and the app offers to catch it there instead.',
+      'Already at the stop, or already on the bus? Tap I\'m at the stop or I\'m already on the bus to skip the walk. Back to walking undoes it.',
     ],
   },
   {
