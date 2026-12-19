@@ -4,6 +4,7 @@ import { doc, onSnapshot } from 'firebase/firestore'
 import { db } from '@/data/firebase'
 import { useTransitData } from './TransitDataContext'
 import { useServiceStatus } from './ServiceStatusContext'
+import { firstBusOn, routeDayEnd } from '@/utils/schedule'
 
 // Positions come from Firestore now, not from ArcGIS directly.
 //
@@ -68,24 +69,24 @@ const toFeatures = (data: any): any[] => {
   }))
 }
 
-// The ArcGIS feed is a City of Hattiesburg server, and every device polls it directly — so the
-// load we put on it is our device count times our poll rate. There is no point asking it where
-// the buses are when there are no buses: HCT runs weekdays only, roughly 6:30am to 6:30pm, which
-// leaves about 64% of the week when every request is guaranteed to return nothing useful.
+// There is no point listening for buses when none are out. When they are comes from the routes
+// themselves - each route's days and that day's runs (see utils/schedule.js) - so a route set to
+// run on Saturdays gets live buses on Saturdays with nothing changed here. The bus poller
+// (pollBusPositions in the admin's functions) uses the same rules to decide when to fetch, so
+// the phone listens exactly when there is something to hear.
 const isWithinServiceHours = (routes: any[]) => {
   // Routes haven't loaded yet, so the window is unknown. Staying quiet for the moment it takes
   // the cache to answer is better than polling on a guess.
   if (!routes.length) return false
 
   const now = new Date()
-  if ([0, 6].includes(now.getDay())) return false
+  const day = now.getDay()
+  const active = routes.filter((r: any) => r.isActive !== false && !r.outOfService)
 
-  const active = routes.filter((r: any) => r.isActive !== false)
-  if (!active.length) return false
-
-  // widest window across the active routes, so a route with unusual hours is still covered
-  const start = Math.min(...active.map((r: any) => r.runtime?.start ?? 390))
-  const end = Math.max(...active.map((r: any) => r.runtime?.end ?? 1110))
+  // widest window across the routes running today, so a route with unusual hours is still covered
+  const start = firstBusOn(active, day)
+  if (start == null) return false
+  const end = Math.max(...active.map((r: any) => routeDayEnd(r, day)))
 
   const minutes = now.getHours() * 60 + now.getMinutes()
   return minutes >= start - SERVICE_SLACK_MIN && minutes <= end + SERVICE_SLACK_MIN

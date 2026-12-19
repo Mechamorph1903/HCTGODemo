@@ -8,8 +8,8 @@ can't. The phone side is `src/context/BusPositionsContext.tsx`; the server side 
 
 1. **The trackers** report to one or more feeds, set up by a super admin on the dashboard's **Buses**
    page (the `busFeeds` collection). Each feed is an ArcGIS layer or a plain JSON address.
-2. **`pollBusPositions`** runs every minute, Monday to Friday from 6 AM to 7:59 PM (the
-   `schedule` line on `pollBusPositions` in `functions/index.js`). It reads every enabled feed and
+2. **`pollBusPositions`** wakes every minute from 5 AM to 10:59 PM, every day, and only fetches
+   while some route is scheduled to have a bus out (see below). Then it reads every enabled feed and
    writes all positions into one document, `liveBuses/current`. It writes a heartbeat at least every
    60 seconds, even when nothing has moved. How each feed did is saved to `busFeedStatus/current`,
    which the Buses page shows.
@@ -29,14 +29,17 @@ it to a route (`resolveBusRoute` in `navigation.js`):
 A tracker with no matching bus document is not drawn, since there is no route to show it on. If buses
 go missing from the map after a fleet change, check the tracker names on the Buses page first.
 
-A route set to run at the weekend gets no live positions until that schedule is widened, since the
-poller is not running then. Its timetable times still show.
-
 ## When to expect buses
 
-The app only listens during service hours: the widest window across the routes in service that day,
-with 15 minutes of slack either side (`SERVICE_SLACK_MIN`), so a bus finishing its last loop does not
-vanish. Outside that window, or while dispatch has halted service, it does not listen at all.
+Both the poller and the app work out service hours from the routes themselves: from the first run
+of the day to when the last bus is done, across the routes in service, using each route's days and
+runs (see [Bus times](schedule.md)), with 15 minutes of slack either side (`SERVICE_SLACK_MIN`) so a
+bus finishing its last loop does not vanish. A route set to run on Saturdays gets live buses on
+Saturdays with nothing else to change.
+
+Outside those hours the poller fetches nothing and the app does not listen. The app also stops
+listening while dispatch has halted service. The poller's rules are a copy of the app's
+(`runsOn` in `functions/index.js`), so a change to how runs work has to be made in both.
 
 ## When something is wrong
 
