@@ -16,6 +16,7 @@ N.B: I am done with this, but I ask Claude to carry the changes I make on the mo
 - [Overview](#overview)
 - [Features](#features)
 - [Screens](#screens)
+- [Admin dashboard](#admin-dashboard)
 - [Tech stack](#tech-stack)
 - [Getting started](#getting-started)
 - [Environment variables](#environment-variables)
@@ -127,6 +128,46 @@ This week's events with their details, and the local directory filtered by categ
 |  |  |  |  |
 |---|---|---|---|
 | <img src="./src/assets/Screenshots/New/Information_1.PNG" width="260"> | <img src="./src/assets/Screenshots/New/Settings_1.PNG" width="260"> | <img src="./src/assets/Screenshots/New/Settings_2.PNG" width="260"> | <img src="./src/assets/Screenshots/New/Tutorial_1.PNG" width="260"> |
+
+---
+
+## Admin dashboard
+
+The staff side of HCTGo, which I also built: a web dashboard where Hub City Transit staff run
+everything the rider app shows. Its code is private, as it holds the transit system's controls, so
+these screenshots stand in for it. It is React and Vite on the same Firebase project, with Mapbox
+maps and Cloud Functions for the live bus feed and rider notifications.
+
+What staff do there:
+
+- **Watch the network.** Every route and stop on one map, with a control that halts all service
+  at once.
+- **Manage routes.** Delays, suspensions and two-bus service, plus a route's days, timetable runs,
+  stops and line. The line can be edited as GeoJSON and snapped to the roads.
+- **Run the fleet.** Which tracker each bus reports through, and moving a bus to cover a breakdown.
+- **Reach riders.** Alerts sent as notifications, the city's events calendar, places and fares.
+- **Fix stops in the field.** Standing at a pole with a phone, a stop's position is measured by GPS
+  and saved.
+
+| Sign in | Network map |
+|---|---|
+| <img src="./docs/images/admin/sign-in.jpg" width="420"> | <img src="./docs/images/admin/home.jpg" width="420"> |
+
+| Routes | A route's operations |
+|---|---|
+| <img src="./docs/images/admin/routes.jpg" width="420"> | <img src="./docs/images/admin/route-operations.jpg" width="420"> |
+
+| Runs and stops | Buses |
+|---|---|
+| <img src="./docs/images/admin/route-runs.jpg" width="420"> | <img src="./docs/images/admin/buses.jpg" width="420"> |
+
+| Rider alerts | Events |
+|---|---|
+| <img src="./docs/images/admin/broadcast.jpg" width="420"> | <img src="./docs/images/admin/events.jpg" width="420"> |
+
+| Fix a pole, on a phone |
+|---|
+| <img src="./docs/images/admin/fix-a-pole.png" width="260"> |
 
 ---
 
