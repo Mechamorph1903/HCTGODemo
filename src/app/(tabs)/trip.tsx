@@ -18,7 +18,7 @@ import { usePlaceSearch } from '@/hooks/usePlaceSearch'
 import { loadSavedPlaces, saveSavedPlaces, anchorsOf, SAVED_KINDS, SAVED_LABELS } from '@/utils/savedPlaces'
 import { loadWalkTimes, saveWalkTimes } from '@/utils/walkTimeStore'
 import { useExplorePlaces } from '@/hooks/useExplorePlaces'
-import { minutesToClockString, servesDay, firstBusOn, todayIndex } from '@/utils/schedule'
+import { minutesToClockString, servesDay, firstBusOn, todayIndex, routeDayEnd } from '@/utils/schedule'
 import { useDebounce } from '@/hooks/debounce'
 import { useLiveBuses } from '@/context/BusPositionsContext'
 import { useTheme } from '@/hooks/use-theme'
@@ -39,6 +39,7 @@ import {
 import { buildRideTrack, stepRide, rideProgress } from '@/utils/rideTracker'
 import { prepareTripAlerts, announce, notifyRider, clearTripAlert } from '@/utils/tripAlerts'
 import { useServiceStatus } from '@/context/ServiceStatusContext'
+import { setTripActive } from '@/utils/tripActive'
 import { useFocusEffect, useLocalSearchParams, useRouter } from 'expo-router'
 import DataUpdatedNotice from '@/components/DataUpdatedNotice'
 import LiveBusNotice from '@/components/LiveBusNotice'
@@ -309,6 +310,38 @@ export default function Trip() {
     ? new Date(nowTick).getHours() * 60 + new Date(nowTick).getMinutes()
     : timeMode === 'arrive' ? selectedOption?.leaveByMin : undefined
 
+  //a trip can only be started while the buses are running. after the last bus, at the weekend, or
+  //in the early morning, a plan is shown as a plan only: there is nothing live to follow yet. inside
+  //service hours everything is as normal, however long the trip or however far off its bus.
+  //service starts START_BEFORE_FIRST_BUS_MIN before the day's first bus, so a rider can set off to
+  //catch it, and ends when the last bus on any route is done
+  const serviceNow = (() => {
+    const now = new Date(nowTick)
+    const day = now.getDay()
+    const nowMin = now.getHours() * 60 + now.getMinutes()
+    const first = firstBusOn(routes, day)
+    if (first == null) return false
+    const last = routes
+      .filter((route: any) => route.isActive !== false && !route.outOfService)
+      .reduce((latest: number, route: any) => Math.max(latest, routeDayEnd(route, day)), 0)
+    return nowMin >= first - START_BEFORE_FIRST_BUS_MIN && nowMin < last
+  })()
+
+  //plan times count from midnight of the plan's day, past 1440 for the day after
+  const planClock = (min: number | null | undefined) => {
+    if (min == null) return null
+    const midnight = new Date(departAt ?? nowTick)
+    midnight.setHours(0, 0, 0, 0)
+    return new Date(midnight.getTime() + min * 60000)
+  }
+  const clockWords = (when: Date) =>
+    `${when.toDateString() === new Date(nowTick).toDateString() ? '' : `${dayNames[when.getDay()]} `}${minutesToClockString(when.getHours() * 60 + when.getMinutes())}`
+  const leaveAt = planClock(selectedOption?.leaveByMin)
+  const canStartTrip = serviceNow && !serviceHalted
+  //the note names the first bus, the time the plan above shows beside it; a walk-only plan has none
+  const firstBusAt = planClock(selectedOption?.segments?.find((s: any) => s.mode !== 'walk' && s.mode !== 'transfer')?.departsAtMin)
+  const laterPlanWords = firstBusAt ? `Your first bus leaves ${clockWords(firstBusAt)}` : leaveAt ? `This plan is for ${clockWords(leaveAt)}` : ''
+
   const activeSegment = tripStarted && selectedOption ? selectedOption.segments[activeSegmentIndex] : null
 
   //the bus leg the rider is on, as a line they move along (see utils/rideTracker). keyed on the
@@ -393,6 +426,13 @@ export default function Trip() {
     if (stopsRemaining <= 3) return { type: 'getOffSoon', message: `Get off in ${stopsRemaining} stops`, stopsRemaining }
     return { type: 'riding', message: `${stopsRemaining} stops to ${seg.alightStop}`, stopsRemaining }
   }, [tripStarted, liveUserLocation, activeSegmentIndex, selectedOption, stopLookup, rideTrack, ride])
+
+  //tells the tab bar a trip is running, so the Trip tab shows red while the rider looks elsewhere.
+  //cleared if this screen ever goes away, so a trip can never be left showing
+  useEffect(() => {
+    setTripActive(tripStarted)
+    return () => setTripActive(false)
+  }, [tripStarted])
 
   //ends the trip and hands the screen back to the planner. the End Trip button and the automatic
   //finish on arrival both use it
@@ -2526,8 +2566,18 @@ export default function Trip() {
             </View>
           )}
 
+          {/* a plan for later: no Start Trip, just when it can be started */}
+          {selectedOption && !canStartTrip && (
+            <View style={[styles.navCard, { backgroundColor: theme.backgroundElement, marginTop: 16 }]}>
+              <Text style={{ fontSize: 14, fontWeight: '600', color: theme.text }}>{laterPlanWords}</Text>
+              <Text style={{ fontSize: 13, color: theme.textSecondary, marginTop: 4 }}>
+                Buses are not running right now, so this is a plan only. You can start a trip once service begins.
+              </Text>
+            </View>
+          )}
+
           {/* Start Trip */}
-          {selectedOption && (
+          {selectedOption && canStartTrip && (
             <Pressable
               accessibilityRole="button"
               onPress={() => {
@@ -2816,6 +2866,9 @@ export default function Trip() {
 
 //one row of the search card, and the dot or square that marks it
 const ROW_HEIGHT = 48
+//how long before the day's first bus a trip can be started, so a rider can walk out to catch it
+//(see serviceNow)
+const START_BEFORE_FIRST_BUS_MIN = 30
 const MARKER_SIZE = 9
 
 const styles = StyleSheet.create({
