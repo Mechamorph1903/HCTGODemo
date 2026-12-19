@@ -18,12 +18,8 @@ N.B: I am done with this, but I ask Claude to carry the changes I make on the mo
 - [Screens](#screens)
 - [Admin dashboard](#admin-dashboard)
 - [Tech stack](#tech-stack)
-- [Getting started](#getting-started)
-- [Environment variables](#environment-variables)
-- [Project structure](#project-structure)
-- [Architecture notes](#architecture-notes)
-- [Known limitations](#known-limitations)
-- [Related projects](#related-projects)
+- [Try it yourself](#try-it-yourself)
+- [How it works](#how-it-works)
 
 How the app works inside, for whoever maintains it: see [docs](docs/README.md).
 
@@ -187,84 +183,21 @@ What staff do there:
 
 ---
 
-## Getting started
+## Try it yourself
 
-### Prerequisites
-
-- Node.js 20 or newer
-- A Firebase project with Firestore enabled
-- A Mapbox access token
-
-### Installation
+It is a Vite app, so with Node.js 20 or newer:
 
 ```bash
 npm install
-```
-
-### Running
-
-```bash
 npm run dev
 ```
 
-### Building
-
-```bash
-npm run build
-npm run preview
-```
-
-The build is a static site in `dist/`, so it can be hosted anywhere that serves files.
+It needs its own Firebase project and Mapbox token in a `.env` file; the
+[docs](docs/README.md#running-it-locally) list what goes in it.
 
 ---
 
-## Environment variables
-
-Create a `.env` file in the project root.
-
-```
-VITE_API_KEY=
-VITE_AUTH_DOMAIN=
-VITE_DATABASE_URL=
-VITE_PROJECT_ID=
-VITE_STORAGE_BUCKET=
-VITE_MESSAGING_SENDER_ID=
-VITE_APP_ID=
-VITE_MAPBOX_TOKEN=
-```
-
-These are the same values as the mobile app's `EXPO_PUBLIC_` variables under Vite's prefix. They are
-embedded in the built site and readable by anyone who opens it, so treat them as public identifiers
-rather than secrets: access is enforced by Firestore security rules, and the Mapbox token should be
-restricted to the site's address in the Mapbox dashboard.
-
----
-
-## Project structure
-
-```
-src/
-  app/              The mobile app's screens, unchanged
-    (tabs)/         Home, Routes, Trip, Explore, Settings
-    route/          Per-route detail page
-    alerts.tsx      Alerts inbox
-    info.tsx        Fares and service information
-    tutorial.tsx    First-run tutorial
-    attributions.tsx  Data sources and licences
-  components/       Shared components, from the mobile app
-  constants/        Theme palette and fonts, from the mobile app
-  context/          Providers for transit data, bus positions, auth, theme, service status
-  hooks/            Auth, theme, Explore data, place search
-  utils/            Journey planning, schedule generation, trip tracking
-  tasks/            Web version of the trip location task
-  web/              Stand-ins for phone-only modules (maps, router, icons, location, fonts)
-  lib/              localStorage in place of AsyncStorage
-  App.tsx           Providers, tabs and screens; the web version of the mobile app's layouts
-```
-
----
-
-## Architecture notes
+## How it works
 
 **Journey planning runs on device.** Each route's runs are turned into a timetable of
 trips, and a RAPTOR search finds the earliest arrival with up to two changes, plus
@@ -301,46 +234,9 @@ that depends on it. See [the bus times guide](docs/schedule.md).
 
 ### How the web build works
 
-The screens are React Native code. React Native Web draws `View`, `Text`, `Pressable` and
-`ScrollView` as HTML, and `vite.config.js` points every phone-only module the screens import at a
-stand-in in `src/web` with the same interface:
-
-| Mobile module | Web stand-in |
-| --- | --- |
-| `@rnmapbox/maps` | `web/rnmapbox.tsx`, the map view, camera, sources, layers and markers the screens use, on Mapbox GL JS |
-| `expo-router` | `web/expo-router.tsx`, on React Router. Tabs stay mounted while hidden, as on the phone, so a trip in progress survives switching tabs |
-| `expo-symbols` | `web/expo-symbols.tsx`, drawing the Material Symbol the app already names for Android |
-| `expo-location` | `web/expo-location.ts`, on the Geolocation API |
-| `@react-native-async-storage/async-storage` | `lib/asyncStorage.js`, on localStorage |
-| `@react-native-community/datetimepicker` | `web/datetimepicker.tsx`, the browser's date and time field |
-| `Alert` | `web/alert.tsx`, a small dialog (React Native Web's own does nothing) |
-
-Because the screens are untouched, bringing a mobile change across is a copy of the changed files.
-Only `tasks/liveLocationTask.ts`, `utils/tripAlerts.ts`, `hooks/usePushToken.ts` and
-`data/firebase.js` are web versions and are not copied over.
+The screens are the mobile app's React Native code, unchanged. React Native Web draws them as HTML,
+and every phone-only module they use (the native map, the router, location, storage) is pointed at a
+web stand-in with the same interface, so a change on mobile comes across as a copy of the changed
+files. The [docs](docs/README.md#how-the-web-build-works) list the stand-ins.
 
 ---
-
-## Known limitations
-
-- A browser cannot follow a trip with the screen off or the tab in the background, so trip progress
-  pauses until the page is in front again. The mobile app keeps tracking in the background.
-- No push notifications for dispatch alerts; they show in the app's alerts list. Trip alerts use
-  browser notifications if the rider allows them.
-- Tutorial clips need the Storage bucket to allow requests from the site's address (CORS). Until
-  then the tutorial shows text only.
-- Choosing a point on the map for home or work saves it without a street address, since the browser
-  has no reverse geocoder.
-- Arrival detection thresholds in `src/app/(tabs)/trip.tsx` were set from reasoning about GPS
-  accuracy rather than field measurement, and warrant tuning on a real journey.
-
----
-
-## Related projects
-
-| Project | Purpose |
-| --- | --- |
-| `Mobile/HCTGoLive` | The rider application for iOS and Android that these screens come from |
-| `Admin/hctadmin` | Dispatch dashboard for routes, alerts, events, places, fares and fleet monitoring |
-
-All three share one Firebase project and one data model.
