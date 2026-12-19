@@ -24,6 +24,8 @@ N.B: I am done with this, but I ask Claude to carry the changes I make on the mo
 - [Known limitations](#known-limitations)
 - [Related projects](#related-projects)
 
+How the app works inside, for whoever maintains it: see [docs](docs/README.md).
+
 ---
 
 ## Overview
@@ -223,11 +225,11 @@ src/
 
 ## Architecture notes
 
-**Journey planning runs on device.** The network is modelled as a directed graph whose
-nodes are stops and whose edges are either a ride between consecutive stops on a route
-or a walk between nearby stops. A time-dependent Dijkstra search accounts for waiting
-for the next departure, and a k-shortest-paths search produces genuinely different
-alternatives rather than minor variations of one route. See `src/utils/navigation.js`.
+**Journey planning runs on device.** Each route's runs are turned into a timetable of
+trips, and a RAPTOR search finds the earliest arrival with up to two changes, plus
+alternatives with less walking or no road crossing. Trips riding the same buses count as
+one, so the options are genuinely different journeys. See `src/utils/navigation.js` and
+[the trip planner guide](docs/trip-planner.md).
 
 **Position tracking uses the rider's own location.** Progress through a journey is measured
 by comparing the rider's location against the waypoints of the current leg, not against
@@ -248,8 +250,13 @@ server directly, so an offline request fails and the saved copy is kept, rather 
 being replaced by an empty cache.
 
 **Bus positions come from one shared document.** The `pollBusPositions` scheduled
-function polls the city's ArcGIS feed and writes `liveBuses/current`; every phone listens
-to that document instead of polling ArcGIS itself.
+function reads the bus tracker feeds set up on the dashboard's Buses page and writes
+`liveBuses/current`; every phone listens to that document instead of polling the
+trackers itself.
+
+**Times are worked out, not stored.** Every time a rider sees comes from each route's
+runs and days and each stop's offset, so one change on the dashboard updates every time
+that depends on it. See [the bus times guide](docs/schedule.md).
 
 ### How the web build works
 

@@ -19,6 +19,8 @@ import ServiceHaltFrame from '@/components/ServiceHaltFrame'
 import { fontAssets } from '@/constants/fonts'
 import { useTheme } from '@/hooks/use-theme'
 import { AlertHost } from '@/web/alert'
+import { useThemeContext } from '@/context/ThemeContext'
+import { useTripActive } from '@/utils/tripActive'
 
 import HomeScreen from '@/app/(tabs)/index'
 import RoutesScreen from '@/app/(tabs)/routes'
@@ -81,6 +83,8 @@ function Navigator() {
   useEffect(() => { if (!tab && !stack) navigate('/', { replace: true }) }, [tab, stack, navigate])
 
   const activeTab = tab?.path ?? lastTab
+  const tripActive = useTripActive()
+  const { isDark } = useThemeContext()
 
   return (
     <View style={styles.fill}>
@@ -100,13 +104,15 @@ function Navigator() {
       <View accessibilityRole="tablist" style={[styles.tabBar, { backgroundColor: theme.background, borderTopColor: theme.border }]}>
         {TABS.map(({ path: tabPath, title, icon }) => {
           const selected = activeTab === tabPath
-          const color = selected ? '#5790ed' : theme.textSecondary
+          //the Trip tab is solid red while a trip is running and another tab is open, as on the phone
+          const isTrip = tabPath === '/trip'
+          const color = selected ? '#5790ed' : isTrip && tripActive ? (isDark ? '#F87171' : '#DC2626') : theme.textSecondary
           return (
             <Pressable
               key={tabPath}
               accessibilityRole="tab"
               accessibilityState={{ selected }}
-              accessibilityLabel={title}
+              accessibilityLabel={isTrip && tripActive ? 'Trip, trip in progress' : title}
               onPress={() => navigate(tabPath)}
               style={styles.tab}
             >
