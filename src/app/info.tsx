@@ -6,6 +6,8 @@ import { SymbolView } from 'expo-symbols'
 import { useTheme } from '@/hooks/use-theme'
 import { useTransitData } from '@/context/TransitDataContext'
 import { loadCachedFares, faresNeedFetch, fetchFares } from '@/utils/fareStore'
+import { useContact } from '@/hooks/useContact'
+import { ContactRows, LinkRows } from '@/components/ContactDetails'
 
 export default function InfoPage() {
   const theme = useTheme()
@@ -17,6 +19,8 @@ export default function InfoPage() {
   //and a fare change becomes a dashboard edit instead of an app release
   const [fares, setFares] = useState<any[] | null>(null)
   const { faresVersion } = useTransitData()
+  //phone, email, address, websites and socials, as set on the dashboard's Info page
+  const contact = useContact()
 
   //the copy on the phone first, so the page fills at once and works with no signal. fareType is
   //only read again when there is no copy, it is a month old, or dispatch has changed a fare since
@@ -129,6 +133,22 @@ export default function InfoPage() {
           <Pressable accessibilityRole="link" accessibilityLabel="More information about paratransit" onPress={() => Linking.openURL('https://hubcitytransit.com/paratransit/')} style={styles.linkBtn}>
             <Text style={styles.linkText}>More Information</Text>
           </Pressable>
+        </View>
+
+        <View style={{ height: 1, backgroundColor: theme.border, marginVertical: 16 }} />
+
+        {/* Contact */}
+        <View style={[styles.card, { borderColor: theme.border }]}>
+          <Text style={[styles.cardTitle, { color: theme.text }]}>Contact</Text>
+          <ContactRows contact={contact} />
+        </View>
+
+        <View style={{ height: 1, backgroundColor: theme.border, marginVertical: 16 }} />
+
+        {/* Websites and socials */}
+        <View style={[styles.card, { borderColor: theme.border }]}>
+          <Text style={[styles.cardTitle, { color: theme.text }]}>Website and socials</Text>
+          <LinkRows contact={contact} />
         </View>
       </View>
     </ScrollView>

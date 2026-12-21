@@ -8,7 +8,7 @@ import { useTheme } from '@/hooks/use-theme'
 
 // One sheet for every tutorial in the app, rather than one per screen.
 //
-// Each screen's "i" opens this and names a topic, and the sheet scrolls to it. That way there is
+// Each screen's tutorial button (the book) opens this and names a topic, and the sheet scrolls to it. That way there is
 // a single place to write help, a single place to keep it true when a screen changes, and a
 // rider who came in asking about the trip planner can still scroll down and find the rest.
 //
@@ -127,8 +127,8 @@ const TOPICS: Topic[] = [
       'The bell on the home screen carries a dot when something is new.',
       'Tap an affected route in an alert to open that route.',
       'Turn notifications on to hear about a delay before you leave the house.',
-      'The $ at the top of Home opens fares and paratransit information.',
-      'The i at the top of any screen opens this help, at the part about that screen.',
+      'The $ at the top of Home opens fares, paratransit, and how to reach HCT: phone, email, address, website and social pages.',
+      'The book at the top of any screen opens this help, at the part about that screen.',
     ],
   },
   {

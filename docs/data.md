@@ -29,6 +29,10 @@ The week-old limit is only a safety net in case a change ever misses that signal
 Fares work the same way through `faresUpdated` on the same document, so the fares page needs no
 listener of its own.
 
+HCT's contact details (phone, email, address, websites and social pages, shown on the info page
+and in settings) are one document, `system/contact`, kept the same way through `contactUpdated`.
+Staff edit them under Contact on the dashboard's Info page.
+
 ## Offline
 
 Fetches go straight to the server. Offline, a fetch fails outright and the saved copy is kept. It

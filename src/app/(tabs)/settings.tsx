@@ -14,9 +14,13 @@ import { saveRecentDestinations } from '@/utils/recentDestinations'
 import { loadSavedPlaces, saveSavedPlaces, SAVED_KINDS, SAVED_LABELS } from '@/utils/savedPlaces'
 import { routeLabel } from '@/utils/routeNames'
 import { useThemeContext } from '@/context/ThemeContext'
+import { useContact } from '@/hooks/useContact'
+import { ContactRows, LinkRows } from '@/components/ContactDetails'
 
 export default function SettingsPage() {
   const theme = useTheme()
+  //HCT's phone, email, address and links, as set on the dashboard's Info page
+  const contact = useContact()
   //the danger surfaces were hardcoded light-mode pastels - a cream panel with brown text sat on
   //a black screen. these have a dark set
   const status = useStatus()
@@ -320,6 +324,13 @@ export default function SettingsPage() {
               ))}
             </View>
           </View>
+        </View>
+
+        {/* Contact - the same details as the info page, set on the dashboard */}
+        <View>
+          <Text style={[styles.sectionTitle, { color: theme.text }]}>Contact HCT</Text>
+          <ContactRows contact={contact} />
+          <LinkRows contact={contact} />
         </View>
 
         {/* About */}

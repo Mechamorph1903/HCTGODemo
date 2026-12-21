@@ -21,6 +21,8 @@ type TransitDataContextType = {
   //when dispatch last changed the fares, from the same ping document. null until it is heard.
   //the fares page compares it with its saved copy, so fares need no listener of their own
   faresVersion: number | null
+  //when the dashboard last changed HCT's contact details, in ms - see utils/contactStore
+  contactVersion: number | null
   refresh: () => Promise<boolean>
 }
 
@@ -45,7 +47,7 @@ const UPDATE_SETTLE_MS = 60 * 1000
 const TransitDataContext = createContext<TransitDataContextType>({
   routes: [], allStops: [], busDocs: [], poles: [], loading: true,
   lastUpdated: null, isStale: false, freshFromAdminAt: null,
-  updateNoticeShownFor: null, markUpdateNoticeShown: () => {}, faresVersion: null, refresh: async () => false,
+  updateNoticeShownFor: null, markUpdateNoticeShown: () => {}, faresVersion: null, contactVersion: null, refresh: async () => false,
 })
 
 export function TransitDataProvider({ children }: { children: React.ReactNode }) {
@@ -59,6 +61,7 @@ export function TransitDataProvider({ children }: { children: React.ReactNode })
   const [freshFromAdminAt, setFreshFromAdminAt] = useState<number | null>(null)
   const [updateNoticeShownFor, setUpdateNoticeShownFor] = useState<number | null>(null)
   const [faresVersion, setFaresVersion] = useState<number | null>(null)
+  const [contactVersion, setContactVersion] = useState<number | null>(null)
 
   // 1. Fetches all documents manually (Used on cold starts with old cache, or pull-to-refresh)
   //
@@ -211,6 +214,8 @@ export function TransitDataProvider({ children }: { children: React.ReactNode })
       const serverVersion = snapshot.data().lastUpdated?.toMillis() || 0
       //a fare edit moves only faresUpdated, so it never sets off the route and stop re-read below
       setFaresVersion(snapshot.data().faresUpdated?.toMillis() || null)
+      //the same for the contact details on the info page and settings
+      setContactVersion(snapshot.data().contactUpdated?.toMillis() || null)
       
       const firstAnswer = !heardVersionRef.current
       heardVersionRef.current = true
@@ -252,7 +257,7 @@ export function TransitDataProvider({ children }: { children: React.ReactNode })
   }, [routes, allStops, busDocs, poles, loading, lastUpdated])
 
   return (
-    <TransitDataContext.Provider value={{ routes, allStops, busDocs, poles, loading, lastUpdated, isStale, freshFromAdminAt, updateNoticeShownFor, markUpdateNoticeShown: setUpdateNoticeShownFor, faresVersion, refresh }}>
+    <TransitDataContext.Provider value={{ routes, allStops, busDocs, poles, loading, lastUpdated, isStale, freshFromAdminAt, updateNoticeShownFor, markUpdateNoticeShown: setUpdateNoticeShownFor, faresVersion, contactVersion, refresh }}>
       {children}
     </TransitDataContext.Provider>
   )
