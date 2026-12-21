@@ -16,6 +16,7 @@ import { useStatus } from '@/hooks/use-status'
 import { routeLabel } from '@/utils/routeNames'
 import { useMapStyleURL } from '@/hooks/useMapStyle'
 import MapControls, { MAP_ORNAMENTS } from '@/components/MapControls'
+import { TRANSFER_STOP_IMAGES, transferStopStyle, notTransfer, isTransfer } from '@/constants/transferStop'
 import LiveBusNotice from '@/components/LiveBusNotice'
 
 export default function RoutePage() {
@@ -212,6 +213,7 @@ export default function RoutePage() {
               }
             }}
           >
+            <MapboxGL.Images images={TRANSFER_STOP_IMAGES} />
             <MapboxGL.Camera
               ref={cameraRef}
               defaultSettings={stopBounds ? {
@@ -245,7 +247,11 @@ export default function RoutePage() {
                   type: 'FeatureCollection',
                   features: routeStops.map(stop => ({
                     type: 'Feature' as const,
-                    properties: { id: stop.id, name: stop.name, isSkipped: skippedSet.has(stop.id) },
+                    properties: {
+                      id: stop.id, name: stop.name, isSkipped: skippedSet.has(stop.id),
+                      //a transfer set up on the dashboard to another route
+                      isTransfer: transferRoutesOf(stop, allStops, allRoutes).length > 0,
+                    },
                     geometry: { type: 'Point' as const, coordinates: [stop.coords[1], stop.coords[0]] }
                   }))
                 }}
@@ -271,6 +277,7 @@ export default function RoutePage() {
               >
                 <MapboxGL.CircleLayer
                   id={`stops-stop-${currRoute.id}`}
+                  filter={notTransfer}
                   style={{
                     circleRadius: 4,
                     circleColor: ['case', ['get', 'isSkipped'], '#94a3b8', '#ffffff'],
@@ -279,6 +286,8 @@ export default function RoutePage() {
                     circleOpacity: ['case', ['get', 'isSkipped'], 0.5, 1],
                   }}
                 />
+                {/* transfer stops get the swap icon instead of a dot - see constants/transferStop */}
+                <MapboxGL.SymbolLayer id={`stops-transfer-${currRoute.id}`} filter={isTransfer} style={transferStopStyle} />
               </MapboxGL.ShapeSource>
               )
             })()}

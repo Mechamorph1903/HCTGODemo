@@ -1,6 +1,6 @@
 //the phone app draws its maps with @rnmapbox/maps, which is native only. this is the slice of it the
 //screens actually use (MapView, Camera, ShapeSource, Line/Circle/SymbolLayer, MarkerView,
-//UserLocation) rebuilt on mapbox-gl, so the screens copied from the phone app run here unchanged.
+//UserLocation, Images) rebuilt on mapbox-gl, so the screens copied from the phone app run here unchanged.
 //vite.config.js points '@rnmapbox/maps' at this file
 import { createContext, forwardRef, useContext, useEffect, useImperativeHandle, useLayoutEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
@@ -302,6 +302,29 @@ const LineLayer = makeLayer('line')
 const CircleLayer = makeLayer('circle')
 const SymbolLayer = makeLayer('symbol')
 
+//named icon images for symbol layers to use by name (iconImage), as rnmapbox's <Images> registers
+//them. here each one is a file address, which is what vite gives for an imported png. a style swap
+//(light to dark) throws images away with everything else, so they are added again on styleVersion
+function Images({ images }: any) {
+  const { map, styleVersion } = useContext(MapCtx)
+
+  useEffect(() => {
+    if (!map || !styleVersion || !images) return
+    let cancelled = false
+    for (const [name, entry] of Object.entries(images)) {
+      const url = typeof entry === 'string' ? entry : (entry as any)?.uri ?? (entry as any)?.url
+      if (!url || map.hasImage(name)) continue
+      map.loadImage(url, (err, image) => {
+        if (cancelled || err || !image || map.hasImage(name)) return
+        map.addImage(name, image)
+      })
+    }
+    return () => { cancelled = true }
+  }, [map, styleVersion, images])
+
+  return null
+}
+
 //rnmapbox anchors with fractions of the view; mapbox-gl with named positions
 const toAnchor = (anchor?: { x: number, y: number }): mapboxgl.Anchor => {
   if (!anchor) return 'center'
@@ -373,9 +396,9 @@ const StyleURL = {
 }
 
 const MapboxGL = {
-  MapView, Camera, ShapeSource, LineLayer, CircleLayer, SymbolLayer, MarkerView, UserLocation,
+  MapView, Camera, ShapeSource, LineLayer, CircleLayer, SymbolLayer, MarkerView, UserLocation, Images,
   setAccessToken, StyleURL,
 }
 
-export { MapView, Camera, ShapeSource, LineLayer, CircleLayer, SymbolLayer, MarkerView, UserLocation, setAccessToken, StyleURL }
+export { MapView, Camera, ShapeSource, LineLayer, CircleLayer, SymbolLayer, MarkerView, UserLocation, Images, setAccessToken, StyleURL }
 export default MapboxGL

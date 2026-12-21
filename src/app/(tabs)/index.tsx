@@ -20,6 +20,7 @@ import HelpButton from '@/components/HelpButton'
 import { useStatus } from '@/hooks/use-status'
 import { useMapStyleURL } from '@/hooks/useMapStyle'
 import MapControls, { MAP_ORNAMENTS } from '@/components/MapControls'
+import { TRANSFER_STOP_IMAGES, transferStopStyle, notTransfer, isTransfer } from '@/constants/transferStop'
 import StaleDataNotice from '@/components/StaleDataNotice'
 import LiveBusNotice from '@/components/LiveBusNotice'
 import DataUpdatedNotice from '@/components/DataUpdatedNotice'
@@ -417,6 +418,7 @@ export default function Home() {
               }
             }}
           >
+            <MapboxGL.Images images={TRANSFER_STOP_IMAGES} />
             <MapboxGL.Camera
               ref={cameraRef}
               defaultSettings={{ centerCoordinate: [-89.2903, 31.3271], zoomLevel: 12 }}
@@ -452,7 +454,11 @@ export default function Home() {
                     type: 'FeatureCollection',
                     features: routeStops.map(stop => ({
                       type: 'Feature' as const,
-                      properties: { id: stop.id, name: stop.name, isSkipped: skippedSet.has(stop.id) },
+                      properties: {
+                        id: stop.id, name: stop.name, isSkipped: skippedSet.has(stop.id),
+                        //a transfer set up on the dashboard to another running route
+                        isTransfer: transferRoutesOf(stop, allStops, routes).length > 0,
+                      },
                       geometry: { type: 'Point' as const, coordinates: [stop.coords[1], stop.coords[0]] }
                     }))
                   }}
@@ -466,6 +472,7 @@ export default function Home() {
                 >
                   <MapboxGL.CircleLayer
                     id={`stops-stop-${route.id}`}
+                    filter={notTransfer}
                     style={{
                       circleRadius: 4,
                       circleColor: ['case', ['get', 'isSkipped'], '#94a3b8', '#ffffff'],
@@ -474,6 +481,12 @@ export default function Home() {
                       circleOpacity: ['case', ['get', 'isSkipped'], 0.5, 1],
                       visibility: visible ? 'visible' : 'none'
                     }}
+                  />
+                  {/* transfer stops get the swap icon instead of a dot - see constants/transferStop */}
+                  <MapboxGL.SymbolLayer
+                    id={`stops-transfer-${route.id}`}
+                    filter={isTransfer}
+                    style={{ ...transferStopStyle, visibility: visible ? 'visible' : 'none' }}
                   />
                 </MapboxGL.ShapeSource>
               )
