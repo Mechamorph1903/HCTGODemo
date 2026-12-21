@@ -10,7 +10,7 @@ import { useTransitData } from '@/context/TransitDataContext'
 import { useAuthContext } from '@/context/AuthContext'
 import { buildLineCoords, resolveBusRoute, transferRoutesOf } from '@/utils/navigation'
 import { poleMates } from '@/utils/stopRoutes'
-import { POLE_FEATURES, featuresAt } from '@/constants/poleFeatures'
+import { featuresAt } from '@/constants/poleFeatures'
 import { useTheme } from '@/hooks/use-theme'
 import { useStatus } from '@/hooks/use-status'
 import { routeLabel } from '@/utils/routeNames'
@@ -18,6 +18,7 @@ import { useMapStyleURL } from '@/hooks/useMapStyle'
 import MapControls, { MAP_ORNAMENTS } from '@/components/MapControls'
 import { TRANSFER_STOP_IMAGES, transferStopStyle, notTransfer, isTransfer } from '@/constants/transferStop'
 import LiveBusNotice from '@/components/LiveBusNotice'
+import MapLegend from '@/components/MapLegend'
 
 export default function RoutePage() {
   const { route } = useLocalSearchParams<{ route: string }>()
@@ -37,7 +38,6 @@ export default function RoutePage() {
 
   const [refreshing, setRefreshing] = useState(false)
   //the key to the dots and icons on each stop, folded away until asked for
-  const [legendOpen, setLegendOpen] = useState(false)
 
   const onRefresh = async () => {
     setRefreshing(true)
@@ -376,48 +376,10 @@ export default function RoutePage() {
             <MapControls cameraRef={cameraRef} onReset={fitToStops} />
         </View>
 
-        {/* the key to the dots and icons under each stop. it took the place of the old "Route
-            Transfers" row of coloured dots - transfers are the first thing it explains - and stays
-            folded until asked for, so the list itself carries no words for them */}
-        <View style={styles.transferRow}>
-          <Pressable
-            accessibilityRole="button"
-            onPress={() => setLegendOpen(v => !v)}
-            accessibilityLabel="Legend"
-            accessibilityState={{ expanded: legendOpen }}
-            hitSlop={10}
-            style={styles.legendToggle}
-          >
-            <Text style={{ color: theme.textSecondary, fontSize: 14 }}>Legend</Text>
-            <SymbolView
-              name={legendOpen ? { ios: 'minus', android: 'remove' } : { ios: 'plus', android: 'add' }}
-              tintColor={theme.textSecondary}
-              size={12}
-            />
-          </Pressable>
-        </View>
-        {legendOpen && (
-          <View style={[styles.legendPanel, { backgroundColor: theme.backgroundElement }]}>
-            <View style={styles.legendItem}>
-              <View style={{ flexDirection: 'row', gap: 3, width: 18 }}>
-                <View style={[styles.legendDot, { backgroundColor: '#1D4ED8' }]} />
-                <View style={[styles.legendDot, { backgroundColor: '#16A34A' }]} />
-              </View>
-              <Text style={[styles.legendText, { color: theme.text }]}>Routes you can change to at this stop</Text>
-            </View>
-            {POLE_FEATURES.map(f => (
-              <View key={f.key} style={styles.legendItem}>
-                <View style={{ width: 18, alignItems: 'center' }}>
-                  <SymbolView name={f.icon} tintColor={theme.textSecondary} size={14} />
-                </View>
-                <Text style={[styles.legendText, { color: theme.text }]}>{f.label}</Text>
-              </View>
-            ))}
-            <Text style={{ fontSize: 12, color: theme.textMuted, marginTop: 4 }}>
-              Icons show what HCT has confirmed is at a stop. No icon can also mean it has not been checked yet.
-            </Text>
-          </View>
-        )}
+        {/* the key to the map's markers and the dots and icons under each stop. it took the place of
+            the old "Route Transfers" row of coloured dots, and stays folded until asked for, so the
+            list itself carries no words for them. shared with the home map */}
+        <MapLegend routeColor={currRoute.color} inset={24} />
 
         {/* Weekend banner */}
         {!runsToday && (
@@ -550,16 +512,11 @@ const styles = StyleSheet.create({
   routeTitle: { fontSize: 17, marginBottom: 10 },
   mapWrap: { height: 420, borderRadius: 12, overflow: 'hidden', marginHorizontal: 24 },
   map: { flex: 1 },
-  transferRow: { flexDirection: 'row', alignItems: 'center', gap: 8, paddingHorizontal: 24, marginVertical: 16 },
   legendDot: { width: 8, height: 8, borderRadius: 4 },
   stopListBorder: { borderLeftWidth: 2, paddingLeft: 16, marginHorizontal: 24 },
   stopCard: { borderBottomWidth: 1, borderRadius: 8, padding: 12, marginBottom: 12 },
   stopMain: { flexDirection: 'row', alignItems: 'center', gap: 8 },
   transferDots: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 6, marginTop: 4 },
-  legendToggle: { flexDirection: 'row', alignItems: 'center', gap: 6 },
-  legendPanel: { marginHorizontal: 24, marginTop: -6, marginBottom: 16, padding: 14, borderRadius: 14, gap: 8 },
-  legendItem: { flexDirection: 'row', alignItems: 'center', gap: 10 },
-  legendText: { fontSize: 13 },
   expandBtn: { width: 24, height: 24, alignItems: 'center', justifyContent: 'center' },
   scheduleWrap: { marginTop: 12, padding: 12, borderRadius: 8 },
   scheduleLabel: { fontSize: 14, fontWeight: '600', marginBottom: 8 },

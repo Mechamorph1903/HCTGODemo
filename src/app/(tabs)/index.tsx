@@ -23,6 +23,7 @@ import MapControls, { MAP_ORNAMENTS } from '@/components/MapControls'
 import { TRANSFER_STOP_IMAGES, transferStopStyle, notTransfer, isTransfer } from '@/constants/transferStop'
 import StaleDataNotice from '@/components/StaleDataNotice'
 import LiveBusNotice from '@/components/LiveBusNotice'
+import MapLegend from '@/components/MapLegend'
 import DataUpdatedNotice from '@/components/DataUpdatedNotice'
 import { useServiceStatus } from '@/context/ServiceStatusContext'
 
@@ -318,11 +319,11 @@ export default function Home() {
         </Text>
 
         <View style={{ flexDirection: 'row', alignItems: 'center', gap: 14 }}>
-          {/* two different things on purpose: the sheet explains how the app works, /info is
-              fares and who to ring */}
+          {/* two different things on purpose: the book opens the tutorial on how the app works, the
+              circled i opens /info - fares, paratransit and how to reach HCT */}
           <HelpButton topic="home" size={22} />
-          <Pressable accessibilityRole="button" onPress={() => router.push('/info' as any)} hitSlop={10} accessibilityLabel="Fares and rider information">
-            <SymbolView name={{ ios: 'dollarsign.circle.fill', android: 'payments' }} tintColor={theme.textSecondary} size={22} />
+          <Pressable accessibilityRole="button" onPress={() => router.push('/info' as any)} hitSlop={10} accessibilityLabel="Rider information: fares and contact">
+            <SymbolView name={{ ios: 'info.circle', android: 'info' }} tintColor={theme.textSecondary} size={22} />
           </Pressable>
           {/* Header Manual Refresh Icon */}
           <Pressable accessibilityRole="button" onPress={handleManualRefresh} hitSlop={10} disabled={isManualRefreshing} accessibilityLabel="Refresh" accessibilityState={{ busy: isManualRefreshing, disabled: isManualRefreshing }}>
@@ -583,6 +584,10 @@ export default function Home() {
 
           <MapControls cameraRef={cameraRef} onReset={fitToStops} />
         </View>
+
+        {/* the key to the map: stops, transfer stops, skipped stops, buses and you, and what the
+            dots and icons in a stop's popup mean. the same one the route page has */}
+        <MapLegend inset={12} />
 
         {/* Favorite Stops Section */}
         <View style={styles.favSection}>
