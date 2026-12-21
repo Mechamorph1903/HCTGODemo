@@ -34,7 +34,7 @@ import { subscribeToTripLocation, startTripLocationUpdates, stopTripLocationUpda
 import {
   segmentTarget, evaluateAdvance, liveLegArrival, rideAlertFor, busApproachAlertFor, upcomingBoarding,
   midRideAnchor, anchoredArrival, reboardChoices, reboardSegment, arrivalRadius,
-  ARRIVE_RADIUS_MAX_M, REPLAN_DISTANCE_M, DWELL_SAMPLES,
+  ARRIVE_RADIUS_MAX_M, REPLAN_DISTANCE_M, DWELL_SAMPLES, DWELL_RECHECK_MS,
 } from '@/utils/tripProgress'
 import { buildRideTrack, stepRide, rideProgress } from '@/utils/rideTracker'
 import { prepareTripAlerts, announce, notifyRider, clearTripAlert } from '@/utils/tripAlerts'
@@ -352,6 +352,9 @@ export default function Trip() {
     [activeSegment?.mode, activeSegment?.coords, activeSegment?.stops]
   )
   const [rideFix, setRideFix] = useState<any>(null)
+  //moves when a rider standing still has to be counted again - see DWELL_RECHECK_MS. the phone sends
+  //no new position until the rider moves, so without it the trip waited on a fix that never came
+  const [restTick, setRestTick] = useState(0)
   //a state left over from the leg before belongs to a different line
   const ride = rideTrack && rideFix?.track === rideTrack ? rideFix : null
 
@@ -359,7 +362,7 @@ export default function Trip() {
     if (!rideTrack || !liveUserLocation) return
     const fix = { position: liveUserLocation, accuracy: liveAccuracy, atMs: Date.now() }
     setRideFix((prev: any) => stepRide(rideTrack, prev?.track === rideTrack ? prev : null, fix))
-  }, [liveUserLocation, rideTrack])
+  }, [liveUserLocation, rideTrack, restTick])
 
   //buses are drawn while riding AND while the plan is for leaving now, so the rider can see where
   //the bus they are about to catch really is. for a later time they would be showing where buses
@@ -566,6 +569,20 @@ export default function Trip() {
     advanceAnchorRef.current = liveUserLocation ? [liveUserLocation[0], liveUserLocation[1]] : null
     inRangeCountRef.current = 0
     setActiveSegmentIndex(activeSegmentIndex - 1)
+  }
+
+  //the ride moves on by itself once the rider is at the stop they get off at, but a bus that stops a
+  //little short, or a phone that has gone quiet, can leave it waiting. so once "get off here" is up
+  //the rider can say they are off, and the trip moves on the same way an arrival would. off the last
+  //bus, there is nothing left to follow, so the trip ends
+  const canGetOffBus = tripStarted && !!selectedOption && activeSegment?.mode !== 'walk' && isRiding
+    && proximityStatus?.type === 'getOff'
+  const getOffBus = () => {
+    if (!canGetOffBus) return
+    if (activeSegmentIndex >= selectedOption.segments.length - 1) { endTrip(); return }
+    advanceAnchorRef.current = liveUserLocation ? [liveUserLocation[0], liveUserLocation[1]] : null
+    inRangeCountRef.current = 0
+    setActiveSegmentIndex(activeSegmentIndex + 1)
   }
 
   //--- catching the same bus at a different stop ---
@@ -1721,7 +1738,14 @@ export default function Trip() {
     //a bus leg ends when the ride reaches the end of its line. distance to the stop alone could
     //end it early on a street the route drives twice, passing the stop on the opposite side
     if (rideTrack) {
-      if ((ride?.arrivalFixes ?? 0) < DWELL_SAMPLES) return
+      const arrivalFixes = ride?.arrivalFixes ?? 0
+      if (arrivalFixes < DWELL_SAMPLES) {
+        //off the bus and standing at the stop, the phone sends nothing new, so the same spot is
+        //counted again shortly - see DWELL_RECHECK_MS
+        if (arrivalFixes === 0) return
+        const recheck = setTimeout(() => setRestTick((n) => n + 1), DWELL_RECHECK_MS)
+        return () => clearTimeout(recheck)
+      }
       advanceAnchorRef.current = [liveUserLocation[0], liveUserLocation[1]]
       inRangeCountRef.current = 0
       setActiveSegmentIndex(activeSegmentIndex + 1)
@@ -1744,8 +1768,15 @@ export default function Trip() {
     inRangeCountRef.current = result.inRangeCount
     advanceAnchorRef.current = result.anchor
 
-    if (result.advance) setActiveSegmentIndex(activeSegmentIndex + 1)
-  }, [liveUserLocation, liveAccuracy, tripStarted, activeSegmentIndex, selectedOption, stopLookup, rideTrack, ride])
+    if (result.advance) { setActiveSegmentIndex(activeSegmentIndex + 1); return }
+
+    //in range once, then standing still at the stop: no second fix will come, so this one is
+    //counted again shortly - see DWELL_RECHECK_MS. a new fix before then cancels it
+    if (result.inRangeCount > 0) {
+      const recheck = setTimeout(() => setRestTick((n) => n + 1), DWELL_RECHECK_MS)
+      return () => clearTimeout(recheck)
+    }
+  }, [liveUserLocation, liveAccuracy, tripStarted, activeSegmentIndex, selectedOption, stopLookup, rideTrack, ride, restTick])
 
   const tripBusGeoJSON = useMemo(() => ({
     type: 'FeatureCollection' as const,
@@ -2775,6 +2806,18 @@ export default function Trip() {
                     <Text style={[styles.actionText, { color: theme.text }]}>Back to walking</Text>
                   </Pressable>
                 )}
+                {canGetOffBus ? (
+                  //at the stop they get off at, the choice that matters is getting off, not
+                  //correcting whether they boarded
+                  <Pressable
+                    accessibilityRole="button"
+                    accessibilityHint="Moves the trip on to the next part of the journey"
+                    onPress={getOffBus}
+                    style={[styles.actionBtn, { backgroundColor: theme.text }]}
+                  >
+                    <Text style={[styles.actionText, { color: theme.background }]}>I'm off the bus</Text>
+                  </Pressable>
+                ) : (
                 <Pressable
                   accessibilityRole="button"
                   onPress={() => {
@@ -2791,6 +2834,7 @@ export default function Trip() {
                     {isRiding ? "Not on the bus?" : "I'm on the bus"}
                   </Text>
                 </Pressable>
+                )}
               </View>
             )}
 

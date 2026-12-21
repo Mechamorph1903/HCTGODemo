@@ -22,11 +22,16 @@ Progress comes from the rider's own GPS, not from bus positions, which arrive le
 `src/utils/tripProgress.js` decides when one leg is done and the next begins. It is careful, because
 skipping a leg from one bad GPS reading was the worst navigation bug the app had:
 
-- The rider must be within 15 m of the leg's end (`ARRIVE_RADIUS_M`). The radius widens to whatever
-  accuracy the phone reports, but never past 35 m (`ARRIVE_RADIUS_MAX_M`).
-- Two readings in a row must agree (`DWELL_SAMPLES`), since one stray reading is common.
-- The rider must have moved at least 40 m since the last change of leg
-  (`MIN_TRAVEL_BETWEEN_ADVANCES_M`), so one reading can never finish two legs.
+- The rider must be within 25 m of the leg's end (`ARRIVE_RADIUS_M`). The radius widens to whatever
+  accuracy the phone reports, but never past 50 m (`ARRIVE_RADIUS_MAX_M`). It is generous because a
+  walk ends where the directions line does, on the road rather than at the pole, and arriving a
+  little early only switches the card to waiting for the bus.
+- Two readings in a row must agree (`DWELL_SAMPLES`), since one stray reading is common. The phone
+  only sends a new reading once the rider moves, so a rider standing still at the stop is counted
+  again after 4 seconds (`DWELL_RECHECK_MS`) instead of waiting for a reading that never comes.
+- The rider must have moved on from the last change of leg: 40 m
+  (`MIN_TRAVEL_BETWEEN_ADVANCES_M`), or half the way to the next stop when that is nearer, so a
+  transfer stop across the road still works. One reading can never finish two legs.
 
 ## On the bus
 
@@ -46,6 +51,11 @@ street the route drives twice it can pick the stop on the other pass.
 **Boarding is worked out, not asked.** The app decides the rider is aboard from sustained vehicle
 speed or from being carried past stops. The "I'm already on the bus" control corrects that guess
 rather than being required, so a rider who presses nothing still sees the right thing.
+
+**Getting off moves on by itself** once the rider is within 20 m of their stop along the line
+(`ARRIVED_M`) for two readings, again re-counted after 4 seconds of standing still. Once "Get off
+here" is showing, the boarding control turns into **I'm off the bus**, for a bus that stopped short
+or a phone that went quiet; off the last bus it ends the trip.
 
 ## Alerts
 

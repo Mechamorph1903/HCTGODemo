@@ -11,22 +11,44 @@ import { distanceMeters, nodeKey, metersToWalkMinutes } from './navigation'
 // Pulled out here it takes plain numbers and returns plain numbers, so every one of those
 // failure modes is a test rather than a bus ride.
 
-// How close counts as arrived. Deliberately tight, because the radius grows below to
-// whatever the device can actually resolve.
-export const ARRIVE_RADIUS_M = 15
+// How close counts as arrived at the end of a walk, growing below to whatever the device can
+// actually resolve.
+//
+//it was 15m, up to 35m. riders standing at their stop were left on "walking": the walk ends where
+//the directions line does, which is on the road rather than at the pole, and a pole placed a little
+//off adds to that. arriving early only switches the card to waiting for the bus, which a rider at
+//the stop wants anyway, so being generous here costs little. bus rides end by their own measure in
+//rideTracker, not by this
+export const ARRIVE_RADIUS_M = 25
 
-// ...but never wider than this. Past about 35m an "arrival" starts firing while the rider
-// is still a building away, and on a dense downtown leg it would trip on the wrong stop.
-export const ARRIVE_RADIUS_MAX_M = 35
+// ...but never wider than this. Much past 50m an "arrival" fires while the rider is still a building
+// or two away.
+export const ARRIVE_RADIUS_MAX_M = 50
 
 // A rider must have genuinely moved on from wherever the last advance happened. Without
 // this the effect re-runs on the new segment index and, if the next endpoint is also close
 // by, consumes it from the very same GPS fix - which is how one fix used to skip two legs.
 export const MIN_TRAVEL_BETWEEN_ADVANCES_M = 40
 
+//...or half the way to the next target, when that is nearer. a transfer stop across the road is
+//only 20m from where the rider got off, so a fixed 40m held them on "walking" until they had gone
+//past it. half the way still asks for a real move towards it, and a stop at the same pole asks for
+//none, which is right: there is no walk to make
+export const minTravelFor = (anchor, target) =>
+    Math.min(
+        MIN_TRAVEL_BETWEEN_ADVANCES_M,
+        distanceMeters(anchor[0], anchor[1], target.lat, target.lng) / 2
+    )
+
 // Consecutive in-range fixes required before advancing. One stray fix is common; two in a
 // row at the same place is a rider actually standing there.
 export const DWELL_SAMPLES = 2
+
+//the phone only reports a new position once the rider has moved a few metres, so a rider who
+//walked up to the stop and stood still never sent the second fix, and the walk never ended. after
+//this long with one in-range fix and nothing new, the trip screen counts the same position again:
+//still being there is the evidence the second fix was meant to give
+export const DWELL_RECHECK_MS = 4000
 
 // How far the rider moves before an unstarted trip is replanned. Planning runs Dijkstra
 // three times and fetches walking directions, so it must not run on GPS drift.
@@ -81,7 +103,7 @@ export const evaluateAdvance = ({ position, target, anchor, accuracy, inRangeCou
         ? distanceMeters(position[0], position[1], anchor[0], anchor[1])
         : Infinity
 
-    if (travelled < MIN_TRAVEL_BETWEEN_ADVANCES_M) return stay(0, anchor)
+    if (anchor && travelled < minTravelFor(anchor, target)) return stay(0, anchor)
 
     // guard 2 - are they within the tolerance this fix can actually support?
     const distance = distanceMeters(position[0], position[1], target.lat, target.lng)
