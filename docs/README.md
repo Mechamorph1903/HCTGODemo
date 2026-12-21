@@ -15,7 +15,7 @@ apply to both builds.
 | [Trip planner](trip-planner.md) | How a trip is planned: the timetable, walking, transfers, the options offered, and when a trip can be started |
 | [Following a trip](following-a-trip.md) | After Start Trip: changing legs, crossing off stops, "Get off here", alerts |
 | [Live buses](live-buses.md) | From tracker to map: the feeds, the poller, matching a bus to its route, and what happens when buses are missing |
-| [How data reaches the app](data.md) | The saved copy, how dashboard changes arrive within seconds, offline, and service halts |
+| [How data reaches the app](data.md) | The saved copy, how dashboard changes arrive within about a minute, offline, and service halts |
 
 Those pages are shared with the mobile app and speak of "the phone"; in the browser the saved copy
 lives in the browser's local storage instead, and there is no background location.

@@ -17,8 +17,12 @@ part.
 
 Every edit on the dashboard moves one small document, `system/transitVersion`. The app listens to that
 document, on every launch and while it is open. When the version is newer than the saved copy, it
-fetches fresh data. So a change reaches phones within seconds, without every rider re-reading over two
-hundred documents every day.
+fetches fresh data, without every rider re-reading over four hundred documents every day.
+
+A change made while the app is open is fetched once the dashboard has gone quiet for a minute
+(`UPDATE_SETTLE_MS`). Each new change restarts that minute, so an editing session of many saves is one
+fetch on each phone rather than one per save. A change made while the app was closed is fetched as soon
+as it opens.
 
 The week-old limit is only a safety net in case a change ever misses that signal.
 

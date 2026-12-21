@@ -1,4 +1,4 @@
-import { createContext, useContext, useState, useEffect, useCallback } from 'react'
+import { createContext, useContext, useState, useEffect, useCallback, useRef } from 'react'
 import AsyncStorage from '@react-native-async-storage/async-storage'
 import { db } from '@/data/firebase'
 import { collection, doc, getDocsFromServer, onSnapshot } from 'firebase/firestore'
@@ -32,9 +32,15 @@ const BUS_DOCS_MAX_AGE_MS = 6 * 60 * 60 * 1000
 //the safety net from before dispatch had a way to say something changed. it has one now: every
 //edit on the dashboard moves system/transitVersion, and the listener below checks it on every
 //launch and while the app is open, fetching the moment it is newer than what the phone holds. so
-//a change still arrives within seconds - this only stops paying for a full re-read, every rider,
+//a change still arrives within a minute - this only stops paying for a full re-read, every rider,
 //every day, of data that had not changed. the week is there in case a change ever misses the ping
 const CACHE_STALE_MS = 7 * 24 * 60 * 60 * 1000
+//how long after a dashboard change the phone waits before fetching it. each fetch is every route,
+//stop, bus and pole (over four hundred reads), and a dashboard session is many saves spread over
+//minutes, so fetching on every one paid for the same data again and again on every open phone.
+//waiting until the changes have stopped for a minute turns a session into one fetch, and a
+//change still arrives within about a minute
+const UPDATE_SETTLE_MS = 60 * 1000
 
 const TransitDataContext = createContext<TransitDataContextType>({
   routes: [], allStops: [], busDocs: [], poles: [], loading: true,
@@ -187,10 +193,17 @@ export function TransitDataProvider({ children }: { children: React.ReactNode })
   }, [fetchFromFirestore, fetchBusDocs])
 
 
+  //whether the listener below has answered at all since the app opened. outlives its resubscribes,
+  //which happen after every fetch
+  const heardVersionRef = useRef(false)
+
   // 3. The Ping Listener: 1 document read replacing 200+ collection reads
   useEffect(() => {
     // Wait until initial load finishes before listening
     if (loading || !lastUpdated) return
+
+    //the pending fetch, while changes are still coming in - see UPDATE_SETTLE_MS
+    let settle: ReturnType<typeof setTimeout> | null = null
 
     const unsub = onSnapshot(doc(db, "system", "transitVersion"), (snapshot) => {
       if (!snapshot.exists()) return
@@ -199,17 +212,33 @@ export function TransitDataProvider({ children }: { children: React.ReactNode })
       //a fare edit moves only faresUpdated, so it never sets off the route and stop re-read below
       setFaresVersion(snapshot.data().faresUpdated?.toMillis() || null)
       
+      const firstAnswer = !heardVersionRef.current
+      heardVersionRef.current = true
+
       // If the admin dashboard poked this document, its timestamp will be newer than our cache
       if (serverVersion > lastUpdated) {
-        console.log("Admin update detected. fetching fresh routes...")
-        //only once it has really arrived, so the notice never claims an update the rider lacks
-        refresh().then((ok) => { if (ok) setFreshFromAdminAt(Date.now()) })
+        const fetchNow = () => {
+          settle = null
+          console.log("Admin update detected. fetching fresh routes...")
+          //only once it has really arrived, so the notice never claims an update the rider lacks
+          refresh().then((ok) => { if (ok) setFreshFromAdminAt(Date.now()) })
+        }
+        //newer already when the app opens: the change happened while the phone was away, so there
+        //is nothing to wait for. fetched straight away, as before
+        if (firstAnswer) { fetchNow(); return }
+        //a change while the app is open waits until the dashboard has gone quiet for a minute. each
+        //new change restarts the wait, so a run of saves is fetched once, at the end
+        if (settle) clearTimeout(settle)
+        settle = setTimeout(fetchNow, UPDATE_SETTLE_MS)
       }
     }, (err) => {
       console.log("System ping listener error:", err)
     })
 
-    return () => unsub()
+    return () => {
+      if (settle) clearTimeout(settle)
+      unsub()
+    }
   }, [loading, lastUpdated, refresh])
 
   // 4. Sync updates back to cache so the next boot is always fast

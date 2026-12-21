@@ -218,8 +218,8 @@ correct information.
 **Transit data is fetched only when it changes.** Routes, stops and buses are saved on
 the phone. Every edit on the dashboard moves `system/transitVersion`, and the app listens
 to that one small document; when it is newer than the saved copy the app fetches fresh
-data, so a change still arrives within seconds without every rider re-reading every
-route each day. Fares follow the same pattern through `faresUpdated`. Fetches go to the
+data a minute after the dashboard goes quiet, so a change arrives within about a minute and an
+editing session is one fetch, without every rider re-reading every route each day. Fares follow the same pattern through `faresUpdated`. Fetches go to the
 server directly, so an offline request fails and the saved copy is kept, rather than
 being replaced by an empty cache.
 
