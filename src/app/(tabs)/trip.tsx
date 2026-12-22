@@ -25,6 +25,7 @@ import { useTheme } from '@/hooks/use-theme'
 import HelpButton from '@/components/HelpButton'
 import { fonts } from '@/constants/fonts'
 import TripItinerary from '@/components/TripItinerary'
+import ReportLink from '@/components/ReportLink'
 import { routeLabel } from '@/utils/routeNames'
 import { loadRecentDestinations, saveRecentDestinations, recordDestination, recentForDisplay } from '@/utils/recentDestinations'
 import { useStatus } from '@/hooks/use-status'
@@ -130,6 +131,10 @@ export default function Trip() {
   //moved onto a different route is most confusing. keeping the name means every existing read
   //below is correct without being touched
   const selectedOption = tripStarted ? activeTrip : liveSelectedOption
+  //each bus in the trip once, for the report link at the bottom. a ride's mode is its route id
+  const tripRouteIds = [...new Set<string>((selectedOption?.segments ?? [])
+    .map((s: any) => s.mode)
+    .filter((mode: string) => mode !== 'walk' && mode !== 'transfer'))]
   const [activeSegmentIndex, setActiveSegmentIndex] = useState(0)
   const [liveUserLocation, setLiveUserLocation] = useState<number[] | null>(null)
   const [liveAccuracy, setLiveAccuracy] = useState<number | null>(null)
@@ -2898,6 +2903,9 @@ export default function Trip() {
           </Pressable>
         </View>
       )}
+
+      {/* names the buses in the trip on screen, never where it starts or ends */}
+      <ReportLink routes={tripRouteIds} />
     </ScrollView>
   )
 }

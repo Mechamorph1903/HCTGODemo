@@ -129,6 +129,7 @@ const TOPICS: Topic[] = [
       'Tap an affected route in an alert to open that route.',
       'Turn notifications on to hear about a delay before you leave the house.',
       'The circled i at the top of Home opens fares, paratransit, and how to reach HCT: phone, email, address, website and social pages.',
+      'Something wrong? Report something, at the bottom of a route or trip, sends a note to HCT. Send feedback in Settings does the same.',
       'The book at the top of any screen opens this help, at the part about that screen.',
     ],
   },

@@ -34,6 +34,7 @@ import AccountScreen from '@/app/account'
 import TutorialScreen from '@/app/tutorial'
 import SearchScreen from '@/app/search'
 import AttributionsScreen from '@/app/attributions'
+import FeedbackScreen from '@/app/feedback'
 
 MapboxGL.setAccessToken(import.meta.env.VITE_MAPBOX_TOKEN ?? '')
 
@@ -56,6 +57,7 @@ const STACK: { match: RegExp, param?: string, Component: React.ComponentType }[]
   { match: /^\/tutorial\/?$/, Component: TutorialScreen },
   { match: /^\/search\/?$/, Component: SearchScreen },
   { match: /^\/attributions\/?$/, Component: AttributionsScreen },
+  { match: /^\/feedback\/?$/, Component: FeedbackScreen },
 ]
 
 const queryParams = (search: string) => Object.fromEntries(new URLSearchParams(search))

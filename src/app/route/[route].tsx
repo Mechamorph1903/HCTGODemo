@@ -12,6 +12,7 @@ import { buildLineCoords, resolveBusRoute, transferRoutesOf } from '@/utils/navi
 import { poleMates } from '@/utils/stopRoutes'
 import { featuresAt, photoAt } from '@/constants/poleFeatures'
 import StopPhoto from '@/components/StopPhoto'
+import ReportLink from '@/components/ReportLink'
 import { useTheme } from '@/hooks/use-theme'
 import { useStatus } from '@/hooks/use-status'
 import { routeLabel } from '@/utils/routeNames'
@@ -498,6 +499,8 @@ export default function RoutePage() {
             )
           })}
         </View>
+
+        {currRoute && <ReportLink routes={[currRoute.id]} />}
       </ScrollView>
     </View>
    

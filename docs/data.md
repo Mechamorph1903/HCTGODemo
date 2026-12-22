@@ -38,6 +38,15 @@ downloads a photo the first time a rider taps that stop's name, and expo-image k
 phone from then on. A replaced photo has a new address, so it is fetched fresh. The dashboard
 shrinks photos to about 1280 px before upload, a couple of hundred KB each.
 
+## Rider feedback
+
+The one thing riders send rather than read. The form (`src/app/feedback.tsx`) opens from Settings and
+from the bottom of a route or trip, and saves one document in `feedback`: the message, what it is
+about, and the ids of the routes on that page. It leaves out the rider's name, account and trip
+addresses. The app cannot read feedback back; staff see it on the dashboard's Rider Feedback page.
+
+It is sent as a transaction so that with no signal it fails and says so, keeping the typed message.
+
 ## Offline
 
 Fetches go straight to the server. Offline, a fetch fails outright and the saved copy is kept. It

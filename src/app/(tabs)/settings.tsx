@@ -333,6 +333,22 @@ export default function SettingsPage() {
           <LinkRows contact={contact} />
         </View>
 
+        {/* Feedback */}
+        <View>
+          <Text style={[styles.sectionTitle, { color: theme.text }]}>Feedback</Text>
+          <Pressable
+            accessibilityRole="button"
+            onPress={() => router.push('/feedback' as any)}
+            style={[styles.flatRow, { borderBottomColor: theme.border }]}
+          >
+            <View style={{ flex: 1 }}>
+              <Text style={[styles.rowTitle, { color: theme.text }]}>Send feedback</Text>
+              <Text style={[styles.rowSub, { color: theme.textMuted }]}>Report a problem or share an idea with HCT</Text>
+            </View>
+            <SymbolView name={{ ios: 'chevron.right', android: 'chevron_right' }} tintColor={theme.textMuted} size={18} />
+          </Pressable>
+        </View>
+
         {/* About */}
         <View>
           <Text style={[styles.sectionTitle, { color: theme.text }]}>About</Text>
