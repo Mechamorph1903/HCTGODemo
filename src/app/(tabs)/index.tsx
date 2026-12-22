@@ -24,11 +24,15 @@ import { TRANSFER_STOP_IMAGES, transferStopStyle, notTransfer, isTransfer } from
 import StaleDataNotice from '@/components/StaleDataNotice'
 import LiveBusNotice from '@/components/LiveBusNotice'
 import MapLegend from '@/components/MapLegend'
+import { useThemeContext } from '@/context/ThemeContext'
+import { stopLabelStyle, HOME_LABEL_MIN_ZOOM } from '@/constants/stopLabels'
 import DataUpdatedNotice from '@/components/DataUpdatedNotice'
 import { useServiceStatus } from '@/context/ServiceStatusContext'
 
 export default function Home() {
   const theme = useTheme()
+  //the stop names' colours follow the map, which follows the app's light or dark setting
+  const { isDark } = useThemeContext()
   const status = useStatus()
   const mapStyleURL = useMapStyleURL()
   const router = useRouter()
@@ -492,6 +496,36 @@ export default function Home() {
                 </MapboxGL.ShapeSource>
               )
             })}
+
+            {/* stop names, once zoomed in to about street level (HOME_LABEL_MIN_ZOOM) - further out
+                they would cover the lines. one name per pole, so a corner three routes share is not
+                named three times over, and only for the routes the filter shows */}
+            {(() => {
+              const seen = new Set<string>()
+              const features: any[] = []
+              for (const { route, routeStops } of routeGeoData) {
+                if (activeFilter !== null && route.name !== activeFilter) continue
+                const skippedSet = new Set(route.skippedStops || [])
+                for (const stop of routeStops) {
+                  const key = stop.poleId || `${stop.name}|${stop.coords[0]}|${stop.coords[1]}`
+                  if (seen.has(key)) continue
+                  seen.add(key)
+                  features.push({
+                    type: 'Feature',
+                    properties: {
+                      name: stop.name, isSkipped: skippedSet.has(stop.id),
+                      isTransfer: transferRoutesOf(stop, allStops, routes).length > 0,
+                    },
+                    geometry: { type: 'Point', coordinates: [stop.coords[1], stop.coords[0]] },
+                  })
+                }
+              }
+              return (
+                <MapboxGL.ShapeSource id="stop-labels" shape={{ type: 'FeatureCollection', features }}>
+                  <MapboxGL.SymbolLayer id="stop-labels-text" minZoomLevel={HOME_LABEL_MIN_ZOOM} style={stopLabelStyle(isDark)} />
+                </MapboxGL.ShapeSource>
+              )
+            })()}
 
             {/* Live bus positions */}
             {busGeoJSON && busGeoJSON.features.length > 0 && (

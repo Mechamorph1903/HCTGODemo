@@ -44,6 +44,7 @@ import { useFocusEffect, useLocalSearchParams, useRouter } from 'expo-router'
 import DataUpdatedNotice from '@/components/DataUpdatedNotice'
 import LiveBusNotice from '@/components/LiveBusNotice'
 import { useThemeContext } from '@/context/ThemeContext'
+import { stopLabelStyle } from '@/constants/stopLabels'
 
 
 //one of these heads the screen, a different one each time the tab is opened. the header is
@@ -2416,18 +2417,11 @@ export default function Trip() {
                   circleStrokeWidth: ['case', ['get', 'isActive'], 3, 2],
                 }}
               />
+              {/* the same name style as the route page and home map, so it reads on the dark map too.
+                  pushed a little lower: these markers are bigger than a route's stop dots */}
               <MapboxGL.SymbolLayer
                 id="ride-stop-label"
-                style={{
-                  textField: ['get', 'name'],
-                  textSize: 11,
-                  textAnchor: 'top',
-                  textOffset: [0, 1.4],
-                  textColor: '#111111',
-                  textHaloColor: '#ffffff',
-                  textHaloWidth: 1.5,
-                  textAllowOverlap: false,
-                }}
+                style={{ ...stopLabelStyle(isDark), textOffset: [0, 1.4] }}
               />
             </MapboxGL.ShapeSource>
           )}

@@ -20,11 +20,15 @@ import MapControls, { MAP_ORNAMENTS } from '@/components/MapControls'
 import { TRANSFER_STOP_IMAGES, transferStopStyle, notTransfer, isTransfer } from '@/constants/transferStop'
 import LiveBusNotice from '@/components/LiveBusNotice'
 import MapLegend from '@/components/MapLegend'
+import { useThemeContext } from '@/context/ThemeContext'
+import { stopLabelStyle } from '@/constants/stopLabels'
 
 export default function RoutePage() {
   const { route } = useLocalSearchParams<{ route: string }>()
   const router = useRouter()
   const theme = useTheme()
+  //the stop names' colours follow the map, which follows the app's light or dark setting
+  const { isDark } = useThemeContext()
   const status = useStatus()
   const mapStyleURL = useMapStyleURL()
   const insets = useSafeAreaInsets()
@@ -291,6 +295,9 @@ export default function RoutePage() {
                 />
                 {/* transfer stops get the swap icon instead of a dot - see constants/transferStop */}
                 <MapboxGL.SymbolLayer id={`stops-transfer-${currRoute.id}`} filter={isTransfer} style={transferStopStyle} />
+                {/* each stop's name under it, as on the trip map. the map leaves out names that would
+                    overlap and brings them back as you zoom in. tapping a name opens the stop */}
+                <MapboxGL.SymbolLayer id={`stops-label-${currRoute.id}`} style={stopLabelStyle(isDark)} />
               </MapboxGL.ShapeSource>
               )
             })()}
