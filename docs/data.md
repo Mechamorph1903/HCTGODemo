@@ -33,6 +33,11 @@ HCT's contact details (phone, email, address, websites and social pages, shown o
 and in settings) are one document, `system/contact`, kept the same way through `contactUpdated`.
 Staff edit them under Contact on the dashboard's Info page.
 
+A pole's photo is not in that copy, only its address (`photo.url` on the pole). The route page
+downloads a photo the first time a rider taps that stop's name, and expo-image keeps it on the
+phone from then on. A replaced photo has a new address, so it is fetched fresh. The dashboard
+shrinks photos to about 1280 px before upload, a couple of hundred KB each.
+
 ## Offline
 
 Fetches go straight to the server. Offline, a fetch fails outright and the saved copy is kept. It

@@ -103,7 +103,8 @@ const TOPICS: Topic[] = [
     summary: 'Every route, every stop, and when the bus is due.',
     steps: [
       'Open a route to see its full stop list in order.',
-      'Tap a stop to see its times for the rest of the day.',
+      'Tap the + next to a stop to see its times for the rest of the day.',
+      'Tap a stop\'s name to see a photo of it, so you know what to look for when you get there. A small picture icon by the name means there is one; tap the photo to see it full size.',
       'A delay or detour posted by dispatch shows at the top of the route.',
       '"No service" means no buses are running that route at all today.',
     ],

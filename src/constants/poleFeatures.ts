@@ -18,3 +18,10 @@ export const featuresAt = (stop: any, poles: any[]) => {
   if (!pole?.features) return []
   return POLE_FEATURES.filter(f => pole.features[f.key] === true)
 }
+
+// the address of the photo of the pole this stop is at, or null if nobody has uploaded one. staff
+// add it on the dashboard's pole page
+export const photoAt = (stop: any, poles: any[]): string | null => {
+  const pole = stop?.poleId ? poles.find((p: any) => p.id === stop.poleId) : null
+  return typeof pole?.photo?.url === 'string' ? pole.photo.url : null
+}

@@ -10,7 +10,8 @@ import { useTransitData } from '@/context/TransitDataContext'
 import { useAuthContext } from '@/context/AuthContext'
 import { buildLineCoords, resolveBusRoute, transferRoutesOf } from '@/utils/navigation'
 import { poleMates } from '@/utils/stopRoutes'
-import { featuresAt } from '@/constants/poleFeatures'
+import { featuresAt, photoAt } from '@/constants/poleFeatures'
+import StopPhoto from '@/components/StopPhoto'
 import { useTheme } from '@/hooks/use-theme'
 import { useStatus } from '@/hooks/use-status'
 import { routeLabel } from '@/utils/routeNames'
@@ -30,6 +31,8 @@ export default function RoutePage() {
   const cameraRef = useRef<MapboxGL.Camera>(null)
 
   const [expandedStop, setExpandedStop] = useState<string | null>(null)
+  //the stop whose photo is open, from tapping its name. apart from the schedule, so both can be open
+  const [photoStop, setPhotoStop] = useState<string | null>(null)
   const [selectedStop, setSelectedStop] = useState<any>(null)
   const [selectedStopCoords, setSelectedStopCoords] = useState<[number, number] | null>(null)
   const busPositions = useLiveBuses()
@@ -401,12 +404,26 @@ export default function RoutePage() {
             const nextArrival = getNextArrivalStatus(stopTimes, routeDayEnd(currRoute))
             //the next bus is the day's last one here: once it goes there is no other, so it says so
             const lastBus = runsToday && stopTimes.length > 0 && nextArrival === stopTimes[stopTimes.length - 1]
+            const photo = photoAt(stop, poles)
+            const photoOpen = photoStop === stop.id
 
             return (
               <View key={index} style={[styles.stopCard, { borderColor: isSkipped ? theme.textMuted : theme.border }, isSkipped && { opacity: 0.5 }]}>
                 <View style={styles.stopMain}>
-                  <View style={{ flex: 1 }}>
-                    <Text style={{ color: theme.text, fontWeight: 800 }}>{stop.name}</Text>
+                  {/* the name and what is under it: tapping shows the photo of the pole, so a rider
+                      knows what to look for. the plus on the right is still the schedule */}
+                  <Pressable
+                    style={{ flex: 1 }}
+                    accessibilityRole="button"
+                    onPress={() => setPhotoStop(photoOpen ? null : stop.id)}
+                    accessibilityHint={photo ? 'Shows a photo of the stop' : 'No photo of this stop yet'}
+                    accessibilityState={{ expanded: photoOpen }}
+                  >
+                    <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+                      <Text style={{ color: theme.text, fontWeight: 800, flexShrink: 1 }}>{stop.name}</Text>
+                      {/* says there is a photo to see, before anyone taps */}
+                      {!!photo && <SymbolView name={{ ios: 'photo', android: 'image' }} tintColor={theme.textMuted} size={13} />}
+                    </View>
                     {isSkipped && <Text style={{ fontSize: 11, color: '#ef4444', fontWeight: '500', marginTop: 2 }}>Skipped — detour in effect</Text>}
                     {/* transfer dots, then a little gap, then what is at the stop - one line, so a
                         stop with neither takes no extra room */}
@@ -433,7 +450,7 @@ export default function RoutePage() {
                         </View>
                       )
                     })()}
-                  </View>
+                  </Pressable>
                   <View style={{ alignItems: 'flex-end' }}>
                     <Text style={{ fontSize: 11, color: lastBus ? '#D97706' : theme.textMuted, fontWeight: lastBus ? '700' : '400' }}>{lastBus ? 'Last bus' : 'Next Scheduled'}</Text>
                     <Text style={{ fontSize: 14, fontWeight: '500', color: theme.text }}>{runsToday ? nextArrival : 'No service'}</Text>
@@ -455,6 +472,8 @@ export default function RoutePage() {
                     />
                   </Pressable>
                 </View>
+
+                {photoOpen && <StopPhoto url={photo} name={stop.name} />}
 
                 {expandedStop === stop.id && (
                   <View style={[styles.scheduleWrap, { backgroundColor: theme.backgroundElement }]}>
