@@ -42,7 +42,7 @@ shrinks photos to about 1280 px before upload, a couple of hundred KB each.
 
 The one thing riders send rather than read. The form (`src/app/feedback.tsx`) opens from Settings and
 from the bottom of a route or trip, and saves one document in `feedback`: the message, what it is
-about, and the ids of the routes on that page. It leaves out the rider's name, account and trip
+about, and the route picked. Opened from a route page, that route starts picked. It leaves out the rider's name, account and trip
 addresses. The app cannot read feedback back; staff see it on the dashboard's Rider Feedback page.
 
 It is sent as a transaction so that with no signal it fails and says so, keeping the typed message.

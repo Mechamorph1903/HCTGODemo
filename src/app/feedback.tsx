@@ -22,14 +22,17 @@ export default function FeedbackScreen() {
 
   const [kind, setKind] = useState<string | null>(null)
   const [message, setMessage] = useState('')
-  const [aboutRoutes, setAboutRoutes] = useState(true)
+  //the route it is about, already chosen when they came from a page about one. a trip on two buses
+  //starts with none, since only the rider knows which of them went wrong
+  const [routeId, setRouteId] = useState<string | null>(() => routesParam && !routesParam.includes(',') ? routesParam : null)
+  const [routesOpen, setRoutesOpen] = useState(false)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [sent, setSent] = useState(false)
 
-  const pageRoutes = (routesParam ?? '').split(',')
-    .map((id) => allRoutes.find((r: any) => r.id === id))
-    .filter(Boolean) as any[]
+  //the running routes, as on Home, and the one they came from even if it is not running
+  const routeChoices = allRoutes.filter((r: any) => r.isActive !== false || r.id === routeId) as any[]
+  const pickedRoute = routeChoices.find((r) => r.id === routeId)
   const canSend = message.trim().length > 0 && !busy
 
   const send = async () => {
@@ -42,7 +45,7 @@ export default function FeedbackScreen() {
     }
     setBusy(true)
     try {
-      await sendFeedback({ kind, message, routes: aboutRoutes ? pageRoutes.map((r) => r.id) : [] })
+      await sendFeedback({ kind, message, routes: routeId ? [routeId] : [] })
       setSent(true)
     } catch (err: any) {
       console.error('failed to send feedback:', err)
@@ -113,15 +116,47 @@ export default function FeedbackScreen() {
           })}
         </View>
 
-        {pageRoutes.length > 0 && aboutRoutes && (
-          <View style={[styles.about, { backgroundColor: theme.backgroundElement }]}>
-            <Text style={[styles.aboutText, { color: theme.text }]}>
-              About {pageRoutes.map((r) => routeLabel(r)).join(', ')}
-            </Text>
-            <Pressable accessibilityRole="button" accessibilityLabel="Not about this route" onPress={() => setAboutRoutes(false)} hitSlop={12}>
-              <SymbolView name={{ ios: 'xmark', android: 'close' }} tintColor={theme.textMuted} size={14} />
-            </Pressable>
-          </View>
+        {/* left out until the routes have loaded, rather than a list with nothing in it */}
+        {routeChoices.length > 0 && (
+          <>
+            <Text style={[styles.label, { color: theme.textSecondary }]}>Route</Text>
+            <View style={[styles.dropdown, { backgroundColor: theme.inputBackground }]}>
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel={`Route, ${pickedRoute ? routeLabel(pickedRoute) : 'none chosen'}`}
+                accessibilityState={{ expanded: routesOpen }}
+                onPress={() => setRoutesOpen((open) => !open)}
+                style={styles.option}
+              >
+                {pickedRoute && <View style={[styles.dot, { backgroundColor: pickedRoute.color }]} />}
+                <Text style={[styles.optionText, { color: pickedRoute ? theme.text : theme.textMuted }]}>
+                  {pickedRoute ? routeLabel(pickedRoute) : 'Choose a route'}
+                </Text>
+                <SymbolView
+                  name={{ ios: routesOpen ? 'chevron.up' : 'chevron.down', android: routesOpen ? 'expand_less' : 'expand_more' }}
+                  tintColor={theme.textMuted}
+                  size={16}
+                />
+              </Pressable>
+              {/* "No route" is how a choice is taken back, for feedback about the app or a driver */}
+              {routesOpen && [null, ...routeChoices].map((r) => {
+                const selected = (r?.id ?? null) === (pickedRoute?.id ?? null)
+                return (
+                  <Pressable
+                    key={r?.id ?? 'none'}
+                    accessibilityRole="button"
+                    accessibilityState={{ selected }}
+                    onPress={() => { setRouteId(r?.id ?? null); setRoutesOpen(false) }}
+                    style={[styles.option, { borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: theme.border }]}
+                  >
+                    {r && <View style={[styles.dot, { backgroundColor: r.color }]} />}
+                    <Text style={[styles.optionText, { color: theme.text }]}>{r ? routeLabel(r) : 'No route'}</Text>
+                    {selected && <SymbolView name={{ ios: 'checkmark', android: 'check' }} tintColor={theme.text} size={16} />}
+                  </Pressable>
+                )
+              })}
+            </View>
+          </>
         )}
 
         <Text style={[styles.label, { color: theme.textSecondary }]}>Your message</Text>
@@ -175,8 +210,10 @@ const styles = StyleSheet.create({
   chips: { flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginBottom: 20 },
   chip: { paddingHorizontal: 14, paddingVertical: 10, borderRadius: 999, borderWidth: 1 },
   chipText: { fontSize: 14, fontWeight: '600' },
-  about: { flexDirection: 'row', alignItems: 'center', gap: 12, paddingHorizontal: 14, paddingVertical: 12, borderRadius: 12, marginBottom: 20 },
-  aboutText: { flex: 1, fontSize: 14, fontWeight: '600' },
+  dropdown: { borderRadius: 14, marginBottom: 20, overflow: 'hidden' },
+  option: { flexDirection: 'row', alignItems: 'center', gap: 10, paddingHorizontal: 16, paddingVertical: 14 },
+  optionText: { flex: 1, fontSize: 16 },
+  dot: { width: 10, height: 10, borderRadius: 5 },
   input: { minHeight: 140, paddingHorizontal: 16, paddingTop: 13, paddingBottom: 13, borderRadius: 14, fontSize: 16, lineHeight: 22, textAlignVertical: 'top' },
   count: { fontSize: 12, marginTop: 6, textAlign: 'right' },
   errorBox: { padding: 12, borderRadius: 12, borderWidth: 1, marginTop: 14 },
