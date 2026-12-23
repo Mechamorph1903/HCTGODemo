@@ -324,7 +324,7 @@ export default function Home() {
 
         <View style={{ flexDirection: 'row', alignItems: 'center', gap: 14 }}>
           {/* two different things on purpose: the book opens the tutorial on how the app works, the
-              circled i opens /info - fares, paratransit and how to reach HCT */}
+              circled i opens /info - fares, accessibility and how to reach HCT */}
           <HelpButton topic="home" size={22} />
           <Pressable accessibilityRole="button" onPress={() => router.push('/info' as any)} hitSlop={10} accessibilityLabel="Rider information: fares and contact">
             <SymbolView name={{ ios: 'info.circle', android: 'info' }} tintColor={theme.textSecondary} size={22} />

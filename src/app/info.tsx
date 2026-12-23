@@ -124,14 +124,22 @@ export default function InfoPage() {
 
         <View style={{ height: 1, backgroundColor: theme.border, marginVertical: 16 }} />
 
-        {/* Paratransit */}
+        {/* Accessibility. the same two parts and links as the Rider information page on HCT's site */}
         <View style={[styles.card, { borderColor: theme.border }]}>
-          <Text style={[styles.cardTitle, { color: theme.text }]}>Paratransit</Text>
+          <Text style={[styles.cardTitle, { color: theme.text }]}>Accessibility</Text>
           <Text style={{ color: theme.textSecondary }}>
-            Shared-ride, door-to-door service for riders who cannot use fixed-route buses because of a disability. Operates within ¾ mile of HCT routes in accordance with the ADA.
+            HCT buses are accessible. If you need an accommodation, or had a problem getting on or riding because of a disability, HCT can help.
           </Text>
-          <Pressable accessibilityRole="link" accessibilityLabel="More information about paratransit" onPress={() => Linking.openURL('https://hubcitytransit.com/paratransit/')} style={styles.linkBtn}>
-            <Text style={styles.linkText}>More Information</Text>
+          <Pressable accessibilityRole="link" onPress={() => Linking.openURL('https://hubcitytransit.com/accessibility/')} style={styles.linkBtn}>
+            <Text style={styles.linkText}>ADA accessibility</Text>
+          </Pressable>
+
+          <Text accessibilityRole="header" style={[styles.partTitle, { color: theme.text }]}>Paratransit</Text>
+          <Text style={{ color: theme.textSecondary }}>
+            Shared-ride, door-to-door service for riders who cannot use fixed-route buses because of a disability. Operates within ¾ mile of HCT routes in accordance with the ADA. You apply first, then schedule rides ahead of time.
+          </Text>
+          <Pressable accessibilityRole="link" onPress={() => Linking.openURL('https://hubcitytransit.com/paratransit/')} style={styles.linkBtn}>
+            <Text style={styles.linkText}>Paratransit</Text>
           </Pressable>
         </View>
 
@@ -162,6 +170,7 @@ const styles = StyleSheet.create({
   sections: { padding: 16, gap: 16 },
   card: { borderWidth: 0, padding: 8 },
   cardTitle: { fontSize: 25, fontWeight: '600', marginBottom: 12 },
+  partTitle: { fontSize: 18, fontWeight: '600', marginTop: 24, marginBottom: 6 },
   fareRow: { flexDirection: 'row', alignItems: 'flex-start', justifyContent: 'space-between', paddingVertical: 12 },
   fareLabel: { fontSize: 18, fontWeight: '500' },
   fareDesc: { fontSize: 15, marginTop: 2 },

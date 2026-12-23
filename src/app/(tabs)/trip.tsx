@@ -46,6 +46,7 @@ import DataUpdatedNotice from '@/components/DataUpdatedNotice'
 import LiveBusNotice from '@/components/LiveBusNotice'
 import { useThemeContext } from '@/context/ThemeContext'
 import { stopLabelStyle } from '@/constants/stopLabels'
+import { cleanText, MAX_SEARCH_LENGTH } from '@/utils/cleanText'
 
 
 //one of these heads the screen, a different one each time the tab is opened. the header is
@@ -2025,7 +2026,8 @@ export default function Trip() {
                 value={origin}
                 //typing means the box no longer holds a picked place. without this, a pick whose name
                 //matched what was already typed left the flag set, and the next search was skipped
-                onChangeText={(text) => { setOrigin(text); setOriginSelected(false) }}
+                onChangeText={(text) => { setOrigin(cleanText(text)); setOriginSelected(false) }}
+                maxLength={MAX_SEARCH_LENGTH}
                 //autocorrect off: ios commits a pending correction when the rider taps away, and that
                 //late change overwrote the picked place's name with the corrected typing
                 autoCorrect={false}
@@ -2058,7 +2060,8 @@ export default function Trip() {
                 //see the From box: typing clears the picked flag, and autocorrect is off so a pending
                 //correction cannot overwrite a picked place - which is why a tapped suggestion
                 //sometimes left the To box holding what was typed instead
-                onChangeText={(text) => { setDestination(text); setDestinationSelected(false) }}
+                onChangeText={(text) => { setDestination(cleanText(text)); setDestinationSelected(false) }}
+                maxLength={MAX_SEARCH_LENGTH}
                 autoCorrect={false}
                 spellCheck={false}
                 onFocus={() => { setActiveInput('destination'); finder.reset() }}

@@ -9,6 +9,7 @@ import { useTheme } from '@/hooks/use-theme'
 import { useStatus } from '@/hooks/use-status'
 import { routeLabel } from '@/utils/routeNames'
 import { FEEDBACK_KINDS, MAX_FEEDBACK_LENGTH, sendFeedback } from '@/utils/feedback'
+import { cleanText } from '@/utils/cleanText'
 
 export default function FeedbackScreen() {
   const theme = useTheme()
@@ -163,7 +164,7 @@ export default function FeedbackScreen() {
         <TextInput
           accessibilityLabel="Your message"
           value={message}
-          onChangeText={setMessage}
+          onChangeText={(t) => setMessage(cleanText(t))}
           multiline
           maxLength={MAX_FEEDBACK_LENGTH}
           placeholder="What happened, and where and when if you know"

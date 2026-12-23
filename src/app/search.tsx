@@ -14,6 +14,7 @@ import { useTransitData } from '@/context/TransitDataContext'
 import { loadRecentDestinations, saveRecentDestinations, recordDestination, recentForDisplay, STOP_SEARCH_KEY } from '@/utils/recentDestinations'
 import { loadSavedPlaces, saveSavedPlaces, SAVED_LABELS } from '@/utils/savedPlaces'
 import { announce } from '@/utils/tripAlerts'
+import { cleanText, MAX_SEARCH_LENGTH } from '@/utils/cleanText'
 
 //One sheet, two jobs.
 //
@@ -202,7 +203,8 @@ export default function StopSearch(){
 				<TextInput
 					ref={inputRef}
 					value={query}
-					onChangeText={(text) => { setQuery(text); setPlace(null) }}
+					onChangeText={(text) => { setQuery(cleanText(text)); setPlace(null) }}
+					maxLength={MAX_SEARCH_LENGTH}
 					placeholder={settingKind ? 'Search for a place or address' : 'Enter a place or address'}
 					placeholderTextColor={theme.textMuted}
 					autoFocus

@@ -9,6 +9,7 @@ import { useAuthContext } from '@/context/AuthContext'
 import { useDebounce } from '@/hooks/debounce'
 import { useTheme } from '@/hooks/use-theme'
 import { useStatus } from '@/hooks/use-status'
+import { cleanText, cleanUsername, MAX_EMAIL_LENGTH, MAX_NAME_LENGTH, MAX_USERNAME_LENGTH } from '@/utils/cleanText'
 
 const MIN_USERNAME_LENGTH = 5
 const MIN_PASSWORD_LENGTH = 6
@@ -48,13 +49,15 @@ export default function AccountScreen() {
       const first = debouncedFName.trim().toLowerCase()
       const last = debouncedLName.trim().toLowerCase()
 
-      let base = (first[0] + last).replace(/\s+/g, '')
+      let base = cleanUsername(first[0] + last)
       let chars = 1
       while (base.length < MIN_USERNAME_LENGTH && chars < first.length) {
         chars++
-        base = (first.slice(0, chars) + last).replace(/\s+/g, '')
+        base = cleanUsername(first.slice(0, chars) + last)
       }
       while (base.length < MIN_USERNAME_LENGTH) base += '0'
+      //room for the three digits added below
+      base = base.slice(0, MAX_USERNAME_LENGTH - 3)
 
       let candidate: string
       let attempts = 0
@@ -200,7 +203,8 @@ export default function AccountScreen() {
                   <TextInput
                     accessibilityLabel="First name"
                     value={fName}
-                    onChangeText={setFName}
+                    onChangeText={(t) => setFName(cleanText(t))}
+                    maxLength={MAX_NAME_LENGTH}
                     placeholder="Optional"
                     placeholderTextColor={theme.textMuted}
                     style={inputStyle}
@@ -211,7 +215,8 @@ export default function AccountScreen() {
                   <TextInput
                     accessibilityLabel="Last name"
                     value={lName}
-                    onChangeText={setLName}
+                    onChangeText={(t) => setLName(cleanText(t))}
+                    maxLength={MAX_NAME_LENGTH}
                     placeholder="Optional"
                     placeholderTextColor={theme.textMuted}
                     style={inputStyle}
@@ -224,7 +229,8 @@ export default function AccountScreen() {
                 <TextInput
                   accessibilityLabel="Username"
                   value={uName}
-                  onChangeText={(t) => { setUName(t); setUsernameTouched(true) }}
+                  onChangeText={(t) => { setUName(cleanUsername(t)); setUsernameTouched(true) }}
+                  maxLength={MAX_USERNAME_LENGTH}
                   autoCapitalize="none"
                   autoCorrect={false}
                   placeholder="At least 5 characters"
@@ -240,7 +246,8 @@ export default function AccountScreen() {
             <TextInput
               accessibilityLabel="Email"
               value={emailField}
-              onChangeText={(t) => { setEmailField(t); setResetNote(null) }}
+              onChangeText={(t) => { setEmailField(cleanText(t)); setResetNote(null) }}
+              maxLength={MAX_EMAIL_LENGTH}
               autoCapitalize="none"
               autoCorrect={false}
               keyboardType="email-address"
@@ -255,6 +262,7 @@ export default function AccountScreen() {
             <TextInput
               accessibilityLabel="Password"
               value={password}
+              //not cleaned: a password may hold any character, and nobody is ever shown it
               onChangeText={setPassword}
               secureTextEntry
               autoCapitalize="none"
