@@ -3,6 +3,7 @@ import { useLocalSearchParams, useRouter } from 'expo-router'
 import { SymbolView } from 'expo-symbols'
 import * as Location from 'expo-location'
 import { useTheme } from '@/hooks/use-theme'
+import SheetTop from '@/components/SheetTop'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { findStopsWithin, retrievePlace, metersToWalkMinutes } from '@/utils/navigation'
 import { usePlaceSearch } from '@/hooks/usePlaceSearch'
@@ -174,9 +175,7 @@ export default function StopSearch(){
 	return(
 		<View style={[styles.container, { backgroundColor: theme.background }]}>
 
-			<View style={styles.grabberWrap}>
-				<View style={[styles.grabber, { backgroundColor: theme.border }]} />
-			</View>
+			<SheetTop />
 
 			<View style={styles.header}>
 				<Text accessibilityRole="header" style={[styles.title, { color: theme.text }]}>
@@ -380,8 +379,6 @@ export default function StopSearch(){
 
 const styles = StyleSheet.create({
 	container: { flex: 1 },
-	grabberWrap: { alignItems: 'center', paddingTop: 8, paddingBottom: 4 },
-	grabber: { width: 40, height: 4, borderRadius: 2 },
 	header: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', paddingHorizontal: 20, paddingVertical: 12 },
 	//flexShrink lets a long title wrap instead of pushing the close button off the edge
 	title: { flexShrink: 1, fontSize: 20, fontWeight: '800', letterSpacing: -0.3 },

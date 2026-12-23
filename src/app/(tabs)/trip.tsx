@@ -60,9 +60,29 @@ const GREETINGS = [
   'Name the place',
 ]
 
+//what heads it instead while a trip is running, a different one each trip. they have to be true for
+//the whole trip, walking, waiting or riding, so none of them says the bus is here or moving
+const TRIP_GREETINGS = [
+  "Let's get a move on",
+  'On our way',
+  'On our horses',
+  "Let's roll",
+  'Here we go',
+  "Let's get moving",
+  'Saddle up',
+  "And we're off",
+  "Let's bounce",
+  "Let's get going",
+  'Giddy up',
+  "Let's hit the road",
+  "We're on the move",
+  "Let's ride",
+]
+
 //module scope, so it carries across mounts and steps through the list in order. picking at
 //random would repeat, and the same greeting twice running reads as a bug rather than a mood
 let greetingIndex = Math.floor(Math.random() * GREETINGS.length)
+let tripGreetingIndex = Math.floor(Math.random() * TRIP_GREETINGS.length)
 
 export default function Trip() {
   const theme = useTheme()
@@ -99,6 +119,8 @@ export default function Trip() {
   //either marked on the option it matches, or offered as one more option in the same list
   //the initialiser runs once per mount, which is once per visit to the tab
   const [greeting] = useState(() => GREETINGS[greetingIndex++ % GREETINGS.length])
+  //set when Start Trip is pressed, so it stays the same for the whole trip
+  const [tripGreeting, setTripGreeting] = useState(TRIP_GREETINGS[0])
   const [tripOptions, setTripOptions] = useState<any[]>([])
   //set when an end of the trip is nowhere near the network. saying so beats planning, finding
   //nothing, and leaving the rider to guess why
@@ -1977,7 +1999,7 @@ export default function Trip() {
       {/* Header. same shape as the routes tab - title left, help right, nothing else - so
           moving between the two tabs does not move the title across the screen */}
       <View style={styles.headerRow}>
-        <Text accessibilityRole="header" style={[styles.headerTitle, { color: theme.text }]}>{greeting}</Text>
+        <Text accessibilityRole="header" style={[styles.headerTitle, { color: theme.text }]}>{tripStarted ? tripGreeting : greeting}</Text>
         <HelpButton topic="trip" />
       </View>
       {/* this screen already has its side padding */}
@@ -2633,6 +2655,7 @@ export default function Trip() {
               onPress={() => {
                 //snapshot before flipping the flag - after this the planner can do what it likes
                 setActiveTrip(liveSelectedOption)
+                setTripGreeting(TRIP_GREETINGS[tripGreetingIndex++ % TRIP_GREETINGS.length])
                 setTripStarted(true)
                 prepareTripAlerts()
                 setActiveSegmentIndex(0)

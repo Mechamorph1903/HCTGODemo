@@ -5,6 +5,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { useLocalSearchParams, useRouter } from 'expo-router'
 import { SymbolView } from 'expo-symbols'
 import { useTheme } from '@/hooks/use-theme'
+import SheetTop from '@/components/SheetTop'
 
 // One sheet for every tutorial in the app, rather than one per screen.
 //
@@ -13,7 +14,7 @@ import { useTheme } from '@/hooks/use-theme'
 // rider who came in asking about the trip planner can still scroll down and find the rest.
 //
 // Registered in _layout.tsx with presentation: 'modal' and animation: 'slide_from_bottom', the
-// same as the account screen, so it slides up and can be dragged away.
+// same as the account screen, so it slides up. On iPhone it can be dragged away too.
 
 type Topic = {
   id: string
@@ -210,10 +211,7 @@ export default function TutorialSheet() {
 
   return (
     <View style={[styles.container, { backgroundColor: theme.background }]}>
-      {/* the grabber reads as "this pulls down", which is how the sheet closes */}
-      <View style={styles.grabberWrap}>
-        <View style={[styles.grabber, { backgroundColor: theme.border }]} />
-      </View>
+      <SheetTop />
 
       <View style={[styles.header, { borderBottomColor: theme.border }]}>
         <Text style={[styles.title, { color: theme.text }]}>How HCTGo works</Text>
@@ -283,8 +281,6 @@ export default function TutorialSheet() {
 
 const styles = StyleSheet.create({
   container: { flex: 1 },
-  grabberWrap: { alignItems: 'center', paddingTop: 8, paddingBottom: 4 },
-  grabber: { width: 40, height: 4, borderRadius: 2 },
   header: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingHorizontal: 20, paddingBottom: 12, borderBottomWidth: StyleSheet.hairlineWidth },
   title: { fontSize: 20, fontWeight: '800', letterSpacing: -0.3 },
   section: { paddingVertical: 20, borderBottomWidth: StyleSheet.hairlineWidth },

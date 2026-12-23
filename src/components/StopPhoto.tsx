@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { View, Text, Pressable, Modal, ScrollView, StyleSheet, Platform } from 'react-native'
+import { View, Text, Pressable, Modal, ScrollView, StatusBar, StyleSheet, Platform } from 'react-native'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { Image } from 'expo-image'
 import { SymbolView } from 'expo-symbols'
@@ -63,6 +63,8 @@ function FullPhoto({ url, name, onClose }: { url: string, name: string, onClose:
 
   return (
     <Modal visible animationType="fade" onRequestClose={onClose} statusBarTranslucent supportedOrientations={['portrait', 'landscape']}>
+      {/* black behind the photo in either theme, so the clock and battery are white here */}
+      <StatusBar barStyle="light-content" />
       <View style={styles.fullWrap}>
         <ScrollView
           style={{ flex: 1 }}
