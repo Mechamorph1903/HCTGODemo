@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState, useMemo } from 'react'
 import { View, Text, TextInput, ScrollView, Pressable, StyleSheet, Platform, Alert, Keyboard } from 'react-native'
-import DateTimePicker from '@react-native-community/datetimepicker'
+import DateTimePicker, { DateTimePickerAndroid } from '@react-native-community/datetimepicker'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { SymbolView } from 'expo-symbols'
 import MapboxGL from '@rnmapbox/maps'
@@ -149,7 +149,8 @@ export default function Trip() {
   //the day the trip is for, and whether any bus runs on it. which days have service comes from the
   //routes' runs (set in the admin) rather than a fixed weekend
   const planDay = departAt ? departAt.getDay() : todayIndex()
-  const noServiceDay = !servesDay(routes, planDay)
+  //not until the routes have loaded. with none to check, every day looks like a day off
+  const noServiceDay = routes.length > 0 && !servesDay(routes, planDay)
 
   //how far the rider has to move before their location alone justifies re-planning. below this
   //the trip barely changes, and re-planning costs a full round of Directions calls
@@ -1932,6 +1933,28 @@ export default function Trip() {
     next.setHours(Math.floor(start / 60), start % 60, 0, 0)
     return next
   }
+  //Android has no one picker for a day and a time, that is iPhone only, so it asks for the day and
+  //then the time. cancelling either one leaves the trip's time as it was
+  const pickTimeOnAndroid = (from: Date) => {
+    DateTimePickerAndroid.open({
+      value: from,
+      mode: 'date',
+      minimumDate: new Date(), // Prevents planning trips in the past
+      onValueChange: (_event, day) => {
+        const picked = new Date(day)
+        picked.setHours(from.getHours(), from.getMinutes(), 0, 0)
+        DateTimePickerAndroid.open({
+          value: picked,
+          mode: 'time',
+          onValueChange: (_timeEvent, time) => {
+            picked.setHours(time.getHours(), time.getMinutes(), 0, 0)
+            //the time picker cannot block an earlier time today, so one already gone becomes now
+            setDepartAt(new Date(Math.max(picked.getTime(), Date.now())))
+          },
+        })
+      },
+    })
+  }
   const chooseTimeMode = (mode: 'now' | 'leave' | 'arrive') => {
     if (mode === 'now') {
       setTimeMode('now')
@@ -1939,12 +1962,14 @@ export default function Trip() {
       setShowTimePicker(false)
       return
     }
+    const at = departAt ?? defaultTimeFor(mode)
     if (timeMode !== mode) {
       setTimeMode(mode)
       //a time is needed straight away, or the planner would carry on planning for right now
-      setDepartAt((prev: Date | null) => prev ?? defaultTimeFor(mode))
+      setDepartAt(at)
     }
-    setShowTimePicker(true)
+    if (Platform.OS === 'android') pickTimeOnAndroid(at)
+    else setShowTimePicker(true)
   }
 
   return (
@@ -2179,7 +2204,7 @@ export default function Trip() {
             })}
           </View>
 
-          {/* The Native Picker */}
+          {/* The Native Picker. never shown on Android, which opens its own (see pickTimeOnAndroid) */}
           {showTimePicker && (
             <DateTimePicker
               value={departAt || new Date()}
@@ -2187,11 +2212,6 @@ export default function Trip() {
               display={Platform.OS === 'ios' ? 'compact' : 'default'}
               minimumDate={new Date()} // Prevents planning trips in the past
               onChange={(event, selectedDate) => {
-                // Android shows a modal and needs to be manually hidden after selection
-                if (Platform.OS === 'android') {
-                  setShowTimePicker(false)
-                }
-                
                 if (event.type === 'set' && selectedDate) {
                   setDepartAt(selectedDate)
                 } else if (event.type === 'dismissed') {

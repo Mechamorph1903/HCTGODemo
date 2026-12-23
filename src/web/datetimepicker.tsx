@@ -10,6 +10,9 @@ const toInput = (d: Date, mode: string) => {
   return mode === 'date' ? date : mode === 'time' ? time : `${date}T${time}`
 }
 
+//Android's pickers, which the trip screen only opens on Android. here so the import has something
+export const DateTimePickerAndroid = { open: (_params: any) => {}, dismiss: async (_mode?: any) => false }
+
 export default function DateTimePicker({ value, mode = 'date', minimumDate, onChange, accentColor }: any) {
   const theme = useTheme()
   const type = mode === 'date' ? 'date' : mode === 'time' ? 'time' : 'datetime-local'
