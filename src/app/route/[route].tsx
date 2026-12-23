@@ -33,6 +33,7 @@ export default function RoutePage() {
   const status = useStatus()
   const mapStyleURL = useMapStyleURL()
   const insets = useSafeAreaInsets()
+  const mapRef = useRef<MapboxGL.MapView>(null)
   const cameraRef = useRef<MapboxGL.Camera>(null)
 
   const [expandedStop, setExpandedStop] = useState<string | null>(null)
@@ -211,6 +212,7 @@ export default function RoutePage() {
         {/* Map */}
         <View style={styles.mapWrap}>
           <MapboxGL.MapView
+            ref={mapRef}
             style={styles.map}
             styleURL={mapStyleURL}
             {...MAP_ORNAMENTS}
@@ -384,7 +386,7 @@ export default function RoutePage() {
                 </MapboxGL.MarkerView>
               )}
             </MapboxGL.MapView>
-            <MapControls cameraRef={cameraRef} onReset={fitToStops} />
+            <MapControls mapRef={mapRef} cameraRef={cameraRef} onReset={fitToStops} />
         </View>
 
         {/* the key to the map's markers and the dots and icons under each stop. it took the place of

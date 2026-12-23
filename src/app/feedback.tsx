@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { View, Text, TextInput, Pressable, ScrollView, StyleSheet, ActivityIndicator, KeyboardAvoidingView, Platform } from 'react-native'
+import { View, Text, TextInput, Pressable, ScrollView, StyleSheet, ActivityIndicator, KeyboardAvoidingView } from 'react-native'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { useLocalSearchParams, useRouter } from 'expo-router'
 import { SymbolView } from 'expo-symbols'
@@ -9,7 +9,6 @@ import { useTheme } from '@/hooks/use-theme'
 import { useStatus } from '@/hooks/use-status'
 import { routeLabel } from '@/utils/routeNames'
 import { FEEDBACK_KINDS, MAX_FEEDBACK_LENGTH, sendFeedback } from '@/utils/feedback'
-import { cleanText } from '@/utils/cleanText'
 
 export default function FeedbackScreen() {
   const theme = useTheme()
@@ -86,7 +85,9 @@ export default function FeedbackScreen() {
   return (
     <KeyboardAvoidingView
       style={{ flex: 1, backgroundColor: theme.background }}
-      behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+      //android needs this too. the app draws edge to edge, so the screen no longer shrinks for the
+      //keyboard by itself, and it covered the bottom of the form with no way to scroll to it
+      behavior="padding"
     >
       <ScrollView
         contentContainerStyle={{ paddingHorizontal: 24, paddingTop: insets.top + 12, paddingBottom: insets.bottom + 40 }}
@@ -164,7 +165,7 @@ export default function FeedbackScreen() {
         <TextInput
           accessibilityLabel="Your message"
           value={message}
-          onChangeText={(t) => setMessage(cleanText(t))}
+          onChangeText={setMessage}
           multiline
           maxLength={MAX_FEEDBACK_LENGTH}
           placeholder="What happened, and where and when if you know"

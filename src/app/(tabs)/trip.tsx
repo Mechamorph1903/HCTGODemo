@@ -91,6 +91,7 @@ export default function Trip() {
   const status = useStatus()
   const mapStyleURL = useMapStyleURL()
   const insets = useSafeAreaInsets()
+  const mapRef = useRef<MapboxGL.MapView>(null)
   const cameraRef = useRef<MapboxGL.Camera>(null)
 
   const { routes, allStops, busDocs } = useTransitData()
@@ -2299,6 +2300,7 @@ export default function Trip() {
       {/* Map */}
       <View style={[styles.mapWrap, tripStarted && { height: 520 }]}>
         <MapboxGL.MapView
+          ref={mapRef}
           style={styles.map}
           styleURL={mapStyleURL}
           {...MAP_ORNAMENTS}
@@ -2490,7 +2492,7 @@ export default function Trip() {
             </MapboxGL.ShapeSource>
           )}
         </MapboxGL.MapView>
-        <MapControls cameraRef={cameraRef} onReset={resetCamera} />
+        <MapControls mapRef={mapRef} cameraRef={cameraRef} onReset={resetCamera} />
       </View>
 
       {!tripStarted && (

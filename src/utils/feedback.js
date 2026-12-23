@@ -2,6 +2,7 @@
 
 import { collection, doc, runTransaction, serverTimestamp } from 'firebase/firestore'
 import { db } from '../data/firebase.js'
+import { softenCode } from './cleanText.js'
 
 //what it is about. the ids are saved with the feedback and firestore.rules checks them, so a new
 //one has to be added there and to the dashboard's Feedback page too
@@ -27,7 +28,7 @@ export async function sendFeedback({ kind, message, routes = [] }) {
   await runTransaction(db, async (transaction) => {
     transaction.set(ref, {
       kind: kind ?? 'other',
-      message: message.trim(),
+      message: softenCode(message.trim()),
       routes: routes.slice(0, MAX_ROUTES),
       handled: false,
       createdAt: serverTimestamp(),

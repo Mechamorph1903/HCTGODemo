@@ -1,10 +1,12 @@
-import { useEffect, useState, useMemo } from 'react'
-import { View, Text, ScrollView, Pressable, StyleSheet, ActivityIndicator, FlatList, Platform, RefreshControl } from 'react-native'
+import { useRef, useState, useMemo } from 'react'
+import { View, Text, ScrollView, Pressable, StyleSheet, ActivityIndicator, FlatList, RefreshControl } from 'react-native'
 import EventCalendar from '@/components/EventCalendar'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { useRouter } from 'expo-router'
 import { SymbolView } from 'expo-symbols'
 import { useTheme } from '@/hooks/use-theme'
+import { useThemeContext } from '@/context/ThemeContext'
+import { schoolOf } from '@/constants/schools'
 import HelpButton from '@/components/HelpButton'
 import { useExplorePlaces } from '@/hooks/useExplorePlaces'
 import { useExploreEvents } from '@/hooks/useExploreEvents'
@@ -13,31 +15,36 @@ import { servedStopsOf } from '@/utils/eventReach'
 
 // 1. The Clean UI Lookup Table
 // Keys must exactly match the group categories defined in your Cloud Function
+// Icons name both platforms: a plain string only ever draws on iPhone, and Android gets nothing
 const CATEGORY_UI: Record<string, { label: string, icon: any, color: string }> = {
-  'food': { label: 'Food & Drink', icon: Platform.select({ ios: 'fork.knife', android: 'restaurant', default: 'restaurant' }), color: '#F59E0B' },
-  'coffee': { label: 'Coffee', icon: Platform.select({ ios: 'cup.and.saucer.fill', android: 'local_cafe', default: 'local_cafe' }), color: '#B45309' },
-  'entertainment': { label: 'Entertainment', icon: Platform.select({ ios: 'ticket.fill', android: 'local_activity', default: 'local_activity' }), color: '#F43F5E' },
-  'attractions': { label: 'Attractions', icon: Platform.select({ ios: 'star.fill', android: 'local_play', default: 'local_play' }), color: '#D946EF' },
-  'arts': { label: 'Arts & Culture', icon: Platform.select({ ios: 'paintpalette.fill', android: 'palette', default: 'palette' }), color: '#EC4899' },
-  'outdoors': { label: 'Parks & Rec', icon: Platform.select({ ios: 'tree.fill', android: 'park', default: 'park' }), color: '#10B981' },
-  'sports': { label: 'Sports & Gyms', icon: Platform.select({ ios: 'figure.run', android: 'fitness_center', default: 'fitness_center' }), color: '#f97316' },
-  'shopping': { label: 'Shopping', icon: Platform.select({ ios: 'bag.fill', android: 'shopping_bag', default: 'shopping_bag' }), color: '#8B5CF6' },
-  'study': { label: 'Books & Study', icon: Platform.select({ ios: 'book.fill', android: 'menu_book', default: 'menu_book' }), color: '#EF4444' },
-  'campus': { label: 'University', icon: Platform.select({ ios: 'graduationcap.fill', android: 'school', default: 'school' }), color: '#3B82F6' },
-  'worship': { label: 'Places of Worship', icon: Platform.select({ ios: 'building.columns.fill', android: 'church', default: 'account_balance' }), color: '#6366F1' },
-  'banks': { label: 'Banks & ATMs', icon: Platform.select({ ios: 'dollarsign.circle.fill', android: 'local_atm', default: 'local_atm' }), color: '#059669' },
-  'beauty': { label: 'Beauty & Salon', icon: Platform.select({ ios: 'scissors', android: 'content_cut', default: 'content_cut' }), color: '#F472B6' },
-  'health': { label: 'Health & Pharmacy', icon: Platform.select({ ios: 'cross.case.fill', android: 'local_hospital', default: 'local_hospital' }), color: '#E11D48' },
-  'public': { label: 'Public Services', icon: Platform.select({ ios: 'building.2.fill', android: 'location_city', default: 'location_city' }), color: '#64748B' },
-  'lodging': { label: 'Hotels & Lodging', icon: Platform.select({ ios: 'bed.double.fill', android: 'hotel', default: 'hotel' }), color: '#4F46E5' },
+  'food': { label: 'Food & Drink', icon: { ios: 'fork.knife', android: 'restaurant' }, color: '#F59E0B' },
+  'coffee': { label: 'Coffee', icon: { ios: 'cup.and.saucer.fill', android: 'local_cafe' }, color: '#B45309' },
+  'entertainment': { label: 'Entertainment', icon: { ios: 'ticket.fill', android: 'local_activity' }, color: '#F43F5E' },
+  'attractions': { label: 'Attractions', icon: { ios: 'star.fill', android: 'local_play' }, color: '#D946EF' },
+  'arts': { label: 'Arts & Culture', icon: { ios: 'paintpalette.fill', android: 'palette' }, color: '#EC4899' },
+  'outdoors': { label: 'Parks & Rec', icon: { ios: 'tree.fill', android: 'park' }, color: '#10B981' },
+  'sports': { label: 'Sports & Gyms', icon: { ios: 'figure.run', android: 'fitness_center' }, color: '#f97316' },
+  'shopping': { label: 'Shopping', icon: { ios: 'bag.fill', android: 'shopping_bag' }, color: '#8B5CF6' },
+  'study': { label: 'Books & Study', icon: { ios: 'book.fill', android: 'menu_book' }, color: '#EF4444' },
+  'campus': { label: 'University', icon: { ios: 'graduationcap.fill', android: 'school' }, color: '#3B82F6' },
+  'worship': { label: 'Places of Worship', icon: { ios: 'building.columns.fill', android: 'church', web: 'account_balance' }, color: '#6366F1' },
+  'banks': { label: 'Banks & ATMs', icon: { ios: 'dollarsign.circle.fill', android: 'local_atm' }, color: '#059669' },
+  'beauty': { label: 'Beauty & Salon', icon: { ios: 'scissors', android: 'content_cut' }, color: '#F472B6' },
+  'health': { label: 'Health & Pharmacy', icon: { ios: 'cross.case.fill', android: 'local_hospital' }, color: '#E11D48' },
+  'public': { label: 'Public Services', icon: { ios: 'building.2.fill', android: 'location_city' }, color: '#64748B' },
+  'lodging': { label: 'Hotels & Lodging', icon: { ios: 'bed.double.fill', android: 'hotel' }, color: '#4F46E5' },
 }
 const FILTER_TABS = ['All', ...Object.keys(CATEGORY_UI)]
 
 //the last a bus is out, the same cut-off the trip planner holds every trip to
 const LAST_BUS_MIN = 18 * 60 + 30
 
+//the directory's title and filters are the list's first row, because a row is what a list can pin
+const FILTERS_ROW = { id: 'directory-filters' }
+
 export default function Explore() {
   const theme = useTheme()
+  const { isDark } = useThemeContext()
   const router = useRouter()
   const insets = useSafeAreaInsets()
   
@@ -61,6 +68,19 @@ export default function Explore() {
   }
   const [activeCategory, setActiveCategory] = useState('All')
 
+  const listRef = useRef<FlatList>(null)
+  const scrollY = useRef(0)
+  //how far down the filters start, and how tall the list is on screen
+  const [calendarHeight, setCalendarHeight] = useState(0)
+  const [listHeight, setListHeight] = useState(0)
+
+  //with the filters pinned, a new category starts from its first place rather than however far down
+  //the last one had been scrolled
+  const chooseCategory = (cat: string) => {
+    setActiveCategory(cat)
+    if (scrollY.current > calendarHeight) listRef.current?.scrollToOffset({ offset: calendarHeight, animated: false })
+  }
+
   // 2. Exact Match Filtering & Sorting
   const filteredPlaces = useMemo(() => {
     let result = places.filter(p => p.active !== false && !p.hidden) // Hides closed or manually hidden places
@@ -73,6 +93,7 @@ export default function Explore() {
     // Sort alphabetically so it's easy to scroll through
     return result.sort((a, b) => a.name.localeCompare(b.name))
   }, [places, activeCategory])
+  const rows = useMemo(() => [FILTERS_ROW, ...filteredPlaces], [filteredPlaces])
 
   //the title stays put, the same as on every other tab
   const titleBar = (
@@ -86,11 +107,9 @@ export default function Explore() {
     </View>
   )
 
-  //everything above the places, scrolling with them. this used to sit fixed above the list, which
-  //was fine for a row of pills, but with the events calendar in it there was no room left for the
-  //list - the directory could not be scrolled at all
+  //the calendar scrolls away with the page. fixed above the list, it left no room for the directory
   const exploreHeader = (
-    <View style={{ paddingBottom: 16 }}>
+    <View onLayout={(e) => setCalendarHeight(e.nativeEvent.layout.height)}>
       {/* What's on, as a calendar for the fortnight the sync covers. every event shows, with whether a
           bus can get you there and home: buses stop at 6:30 and do not run at weekends, and a list
           of only what you can reach would hide most evenings without saying why */}
@@ -106,32 +125,35 @@ export default function Explore() {
           <View style={{ height: 1, backgroundColor: theme.border, marginVertical: 8, marginHorizontal: 24 }} />
         </>
       )}
+    </View>
+  )
 
-      {/* Directory Categories */}
-      <View style={styles.section}>
-        <Text style={[styles.sectionTitle, { color: theme.text }]}>Local Directory</Text>
-        <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.carouselContent}>
-          {FILTER_TABS.map(cat => {
-            // "All" doesn't have a record in CATEGORY_UI, so handle it manually
-            const label = cat === 'All' ? 'All' : CATEGORY_UI[cat]?.label || cat
-            const isSelected = activeCategory === cat
-            
-            return (
-              <Pressable
-                accessibilityRole="button"
-                key={cat}
-                onPress={() => setActiveCategory(cat)}
-                accessibilityState={{ selected: isSelected }}
-                style={[styles.pill, isSelected ? { backgroundColor: theme.text } : { backgroundColor: theme.backgroundElement }]}
-              >
-                <Text style={[styles.pillText, { color: isSelected ? theme.background : theme.textSecondary }]}>
-                  {label}
-                </Text>
-              </Pressable>
-            )
-          })}
-        </ScrollView>
-      </View>
+  //pinned to the top once the rider scrolls down to it, so only the places move from there on. it
+  //needs a solid background, since the places slide underneath
+  const directoryFilters = (
+    <View style={[styles.section, { backgroundColor: theme.background, borderBottomColor: theme.border }]}>
+      <Text style={[styles.sectionTitle, { color: theme.text }]}>Local Directory</Text>
+      <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.carouselContent}>
+        {FILTER_TABS.map(cat => {
+          // "All" doesn't have a record in CATEGORY_UI, so handle it manually
+          const label = cat === 'All' ? 'All' : CATEGORY_UI[cat]?.label || cat
+          const isSelected = activeCategory === cat
+          
+          return (
+            <Pressable
+              accessibilityRole="button"
+              key={cat}
+              onPress={() => chooseCategory(cat)}
+              accessibilityState={{ selected: isSelected }}
+              style={[styles.pill, isSelected ? { backgroundColor: theme.text } : { backgroundColor: theme.backgroundElement }]}
+            >
+              <Text style={[styles.pillText, { color: isSelected ? theme.background : theme.textSecondary }]}>
+                {label}
+              </Text>
+            </Pressable>
+          )
+        })}
+      </ScrollView>
     </View>
   )
 
@@ -150,15 +172,23 @@ export default function Explore() {
     <View style={[styles.container, { backgroundColor: theme.background }]}>
       {titleBar}
       <FlatList
-        data={filteredPlaces}
+        ref={listRef}
+        data={rows as any[]}
         ListHeaderComponent={exploreHeader}
+        //the calendar is 0, so the filters row is 1
+        stickyHeaderIndices={[1]}
+        onLayout={(e) => setListHeight(e.nativeEvent.layout.height)}
+        onScroll={(e) => { scrollY.current = e.nativeEvent.contentOffset.y }}
+        scrollEventThrottle={16}
         keyExtractor={(item) => item.id}
-        contentContainerStyle={{ paddingBottom: 40 }}
+        //always tall enough to keep the filters pinned. without it, a category with three places would
+        //pull the page back up and move the filters out from under the rider's finger
+        contentContainerStyle={{ paddingBottom: 40, minHeight: calendarHeight + listHeight }}
         refreshControl={
           <RefreshControl refreshing={refreshing || refreshingEvents} onRefresh={() => { refresh(); refreshEvents() }} tintColor={theme.textMuted} />
         }
         showsVerticalScrollIndicator={true}
-        ItemSeparatorComponent={() => (
+        ItemSeparatorComponent={({ leadingItem }) => leadingItem === FILTERS_ROW ? null : (
           <View
             style={{
               height: StyleSheet.hairlineWidth,
@@ -167,28 +197,34 @@ export default function Explore() {
             }}
           />
         )}
-        ListEmptyComponent={
+        //not ListEmptyComponent: with the filters as a row, the list is never empty
+        ListFooterComponent={filteredPlaces.length > 0 ? null :
           <Text style={{ color: theme.textMuted, textAlign: 'center', marginTop: 40 }}>
             No active places found in this category.
           </Text>
         }
         renderItem={({ item }) => {
+          if (item === FILTERS_ROW) return directoryFilters
+
           // Grab the primary category (the first one in the array) to decide the icon
           const primaryCat = item.categories?.[0] || 'food'
           const uiConfig = CATEGORY_UI[primaryCat] || CATEGORY_UI['food']
+          //a college's places keep their icon but wear the school's colours
+          const school = schoolOf(item.name)
+          const labelColor = school ? (isDark ? school.textDark : school.textLight) : uiConfig.color
 
           return (
             <View style={[styles.placeCard]}>
               {/* Category Tinted Icon Circle */}
-              <View style={[styles.iconCircle, { backgroundColor: uiConfig.color + '15' }]}>
-                <SymbolView name={uiConfig.icon} tintColor={uiConfig.color} size={22} />
+              <View style={[styles.iconCircle, { backgroundColor: school?.circle ?? uiConfig.color + '15' }]}>
+                <SymbolView name={uiConfig.icon} tintColor={school?.icon ?? uiConfig.color} size={22} />
               </View>
 
               <View style={styles.placeInfo}>
                 <Text style={[styles.placeName, { color: theme.text }]} numberOfLines={1}>
                   {item.name}
                 </Text>
-                <Text style={[styles.placeCat, { color: uiConfig.color }]}>
+                <Text style={[styles.placeCat, { color: labelColor }]}>
                   {uiConfig.label}
                 </Text>
                 {item.address && (
@@ -229,7 +265,7 @@ const styles = StyleSheet.create({
   center: { flex: 1, justifyContent: 'center', alignItems: 'center' },
   header: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', paddingHorizontal: 20, paddingBottom: 16 },
   headerTitle: { fontSize: 22, fontWeight: '900', letterSpacing: -0.3 },
-  section: { marginTop: 8, marginBottom: 12 },
+  section: { paddingTop: 8, paddingBottom: 12, marginBottom: 8, borderBottomWidth: StyleSheet.hairlineWidth },
   sectionTitle: { fontSize: 18, fontWeight: '700', marginBottom: 12, paddingHorizontal: 24 },
   carouselContent: { paddingHorizontal: 24, gap: 12 },
   

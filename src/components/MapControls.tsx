@@ -1,3 +1,4 @@
+import { useRef } from 'react'
 import { View, Pressable, StyleSheet } from 'react-native'
 import { SymbolView } from 'expo-symbols'
 import MapboxGL from '@rnmapbox/maps'
@@ -13,25 +14,37 @@ export const MAP_ORNAMENTS = {
   attributionPosition: { bottom: 8, left: 96 },
 } as const
 
+//how long one press takes to glide a level closer or further
+const ZOOM_MS = 300
+
 type Props = {
+  //the map itself, which is the only thing that knows how far in it is after a pinch
+  mapRef: React.RefObject<MapboxGL.MapView | null>
   cameraRef: React.RefObject<MapboxGL.Camera | null>
   //when provided, shows a reset button that re-frames the map on whatever
   //bounds the screen considers "home" (all stops, the planned trip, etc.)
   onReset?: () => void
 }
 
-export default function MapControls({ cameraRef, onReset }: Props) {
+export default function MapControls({ mapRef, cameraRef, onReset }: Props) {
   //buttons take the app's surface and ink rather than a fixed white, which sat as bright tiles
   //on the dark basemap
   const theme = useTheme()
   const btn = [styles.btn, { backgroundColor: theme.background, borderColor: theme.border }]
 
-  const zoomIn = () => {
-    cameraRef.current?.zoomTo(14, 300)
-  }
-
-  const zoomOut = () => {
-    cameraRef.current?.zoomTo(11, 300)
+  //one level from wherever the map is now. a second press while it is still gliding counts from where
+  //it is heading, or quick presses would each start from halfway and add up to less than they should
+  const heading = useRef({ zoom: 0, at: 0 })
+  const zoomBy = async (step: number) => {
+    try {
+      const gliding = Date.now() - heading.current.at < ZOOM_MS
+      const from = gliding ? heading.current.zoom : await mapRef.current?.getZoom()
+      if (from == null) return
+      //0 to 22 is as far as Mapbox goes
+      const zoom = Math.min(22, Math.max(0, from + step))
+      heading.current = { zoom, at: Date.now() }
+      cameraRef.current?.zoomTo(zoom, ZOOM_MS)
+    } catch {}
   }
 
   const goToUser = async () => {
@@ -45,11 +58,11 @@ export default function MapControls({ cameraRef, onReset }: Props) {
 
   return (
     <View style={styles.container}>
-      <Pressable accessibilityRole="button" onPress={zoomIn} style={btn} accessibilityLabel="Zoom in">
+      <Pressable accessibilityRole="button" onPress={() => zoomBy(1)} style={btn} accessibilityLabel="Zoom in">
         <SymbolView name={{ ios: 'plus', android: 'add' }} tintColor={theme.text} size={18} />
       </Pressable>
       <View style={[styles.divider, { backgroundColor: theme.border }]} />
-      <Pressable accessibilityRole="button" onPress={zoomOut} style={btn} accessibilityLabel="Zoom out">
+      <Pressable accessibilityRole="button" onPress={() => zoomBy(-1)} style={btn} accessibilityLabel="Zoom out">
         <SymbolView name={{ ios: 'minus', android: 'remove' }} tintColor={theme.text} size={18} />
       </Pressable>
       <View style={{ height: 8 }} />

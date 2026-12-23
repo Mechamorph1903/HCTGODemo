@@ -39,6 +39,7 @@ export default function Home() {
   //a stop picked in the stop search, handed over when the search sheet closes (see search.tsx)
   const { focusStop } = useLocalSearchParams<{ focusStop?: string }>()
   const insets = useSafeAreaInsets()
+  const mapRef = useRef<MapboxGL.MapView>(null)
   const cameraRef = useRef<MapboxGL.Camera>(null)
   const scrollRef = useRef<ScrollView>(null)
   const mapHeight = Math.round(Dimensions.get('window').height * 0.62)
@@ -413,6 +414,7 @@ export default function Home() {
         {/* Map */}
         <View style={[styles.mapWrap, { height: mapHeight }]}>
           <MapboxGL.MapView
+            ref={mapRef}
             style={styles.map}
             styleURL={mapStyleURL}
             {...MAP_ORNAMENTS}
@@ -616,7 +618,7 @@ export default function Home() {
             )}
           </MapboxGL.MapView>
 
-          <MapControls cameraRef={cameraRef} onReset={fitToStops} />
+          <MapControls mapRef={mapRef} cameraRef={cameraRef} onReset={fitToStops} />
         </View>
 
         {/* the key to the map: stops, transfer stops, skipped stops, buses and you, and what the

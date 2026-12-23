@@ -45,7 +45,7 @@ const toPadding = (padding: any) => {
   }
 }
 
-function MapView({ style, styleURL, onPress, onMapIdle, children }: any) {
+const MapView = forwardRef(function MapView({ style, styleURL, onPress, onMapIdle, children }: any, ref) {
   const container = useRef<HTMLDivElement | null>(null)
   const [map, setMap] = useState<mapboxgl.Map | null>(null)
   const [styleVersion, setStyleVersion] = useState(0)
@@ -121,6 +121,9 @@ function MapView({ style, styleURL, onPress, onMapIdle, children }: any) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
 
+  //the zoom buttons ask how far in the map is. a promise, as it is on the phone
+  useImperativeHandle(ref, () => ({ getZoom: async () => map?.getZoom() }), [map])
+
   //the light/dark switch
   const appliedStyle = useRef(styleURL)
   useEffect(() => {
@@ -137,7 +140,7 @@ function MapView({ style, styleURL, onPress, onMapIdle, children }: any) {
       </MapCtx.Provider>
     </View>
   )
-}
+})
 
 //the camera calls the screens make. calls that arrive before the map exists are held and played
 //once it does, the way the native camera queues them
