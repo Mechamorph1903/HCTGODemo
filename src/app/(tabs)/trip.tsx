@@ -129,6 +129,8 @@ export default function Trip() {
   const [outOfArea, setOutOfArea] = useState(false)
   //set when every route found needs a walk longer than a rider should be asked to make
   const [longWalkOnly, setLongWalkOnly] = useState(false)
+  //when the first bus for this trip leaves, if that is too long to wait for
+  const [nextBusMin, setNextBusMin] = useState<number | null>(null)
   //set when the service day is over, or every trip found would run a bus past the cutoff
   const [pastService, setPastService] = useState(false)
   //how the rider is choosing a time. departAt holds the time for "leave at" and "arrive by" and is
@@ -970,6 +972,7 @@ export default function Trip() {
     setActiveIndex(0)
     setOutOfArea(false)
     setLongWalkOnly(false)
+    setNextBusMin(null)
     setPastService(false)
     setNoArriveByTrip(false)
     setTimeMode('now')
@@ -1065,6 +1068,7 @@ export default function Trip() {
       setTripOptions([])
       setOutOfArea(false)
       setLongWalkOnly(false)
+      setNextBusMin(null)
       setPastService(false)
       setNoArriveByTrip(false)
       return
@@ -1078,6 +1082,7 @@ export default function Trip() {
       setTripOptions([])
       setOutOfArea(false)
       setLongWalkOnly(false)
+      setNextBusMin(null)
       setPastService(false)
       return
     }
@@ -1089,6 +1094,7 @@ export default function Trip() {
       setTripOptions([])
       setOutOfArea(false)
       setLongWalkOnly(false)
+      setNextBusMin(null)
       setPastService(true)
       return
     }
@@ -1104,6 +1110,7 @@ export default function Trip() {
       setOutOfArea(true)
       setTripOptions([])
       setLongWalkOnly(false)
+      setNextBusMin(null)
       return
     }
     setOutOfArea(false)
@@ -1194,6 +1201,7 @@ export default function Trip() {
     if (!raptorOriginStops.length || !raptorDestStops.length) {
       setTripOptions([])
       setLongWalkOnly(true)
+      setNextBusMin(null)
       return
     }
 
@@ -1507,7 +1515,7 @@ export default function Trip() {
     })
 
     // 9. Long Walk Filtering
-    const walkable = validOptions.filter((opt: any) =>
+    const hasShortWalks = (opt: any) =>
       !opt.segments.some((seg: any) => {
         if (seg.mode !== 'walk') return false;
         // FINAL destination walk is allowed up to MAX_FINAL_WALK_MIN
@@ -1515,9 +1523,17 @@ export default function Trip() {
         // All other transfers and origin walks are held to MAX_WALK_SEGMENT_MIN
         return seg.minutes > MAX_WALK_SEGMENT_MIN;
       })
-    )
+    const walkable = validOptions.filter(hasShortWalks)
 
-    setLongWalkOnly(validOptions.length > 0 && walkable.length === 0)
+    //early in the morning a good trip can be dropped only because its bus is hours away. the rider is
+    //told when it leaves: blaming a long walk sent them looking for a closer stop they did not need
+    const busTimes = inService.filter(hasShortWalks)
+      .map(opt => opt.segments.find((s: any) => s.mode !== 'walk' && s.mode !== 'transfer')?.departsAtMin)
+      .filter(min => min != null)
+    const waitingForBus = !arriveMode && walkable.length === 0 && busTimes.length > 0
+    setNextBusMin(waitingForBus ? Math.min(...busTimes) : null)
+
+    setLongWalkOnly(validOptions.length > 0 && walkable.length === 0 && !waitingForBus)
     //arrive by with nothing that makes it in time
     setNoArriveByTrip(arriveMode && validOptions.length === 0)
     setTripOptions(walkable)
@@ -2257,6 +2273,15 @@ export default function Trip() {
               </Text>
               <Text style={{ fontSize: 12, color: status.warningText, opacity: 0.85, textAlign: 'center', marginTop: 4 }}>
                 No bus, or short walk, arrives in time. Try a later arrival time.
+              </Text>
+            </View>
+          )}
+
+          {nextBusMin !== null && !noServiceDay && (
+            <View style={[styles.weekendBanner, { backgroundColor: status.warningBg, borderColor: status.warningBorder }]}>
+              <Text style={{ fontSize: 14, fontWeight: '600', color: status.warningText, textAlign: 'center' }}>The next bus for this trip leaves at {minutesToClockString(nextBusMin)}</Text>
+              <Text style={{ fontSize: 12, color: status.warningText, opacity: 0.85, textAlign: 'center', marginTop: 4 }}>
+                To see the trip, tap Leave at and pick a time closer to then.
               </Text>
             </View>
           )}
