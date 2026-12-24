@@ -1,8 +1,7 @@
-import { View, Text, StyleSheet } from 'react-native'
+import { View, StyleSheet } from 'react-native'
 import { SafeAreaInsetsContext, useSafeAreaInsets } from 'react-native-safe-area-context'
-import { SymbolView } from 'expo-symbols'
+import AlertStrip from '@/components/AlertStrip'
 import { useServiceStatus } from '@/context/ServiceStatusContext'
-import { useStatus } from '@/hooks/use-status'
 
 //wraps every screen, so a halt is on show wherever the rider happens to be. the banner takes the
 //status bar's space itself, and the screens below are told the top inset is already dealt with,
@@ -11,24 +10,17 @@ import { useStatus } from '@/hooks/use-status'
 export default function ServiceHaltFrame({ children }: { children: React.ReactNode }) {
   const { halted, message } = useServiceStatus()
   const insets = useSafeAreaInsets()
-  const status = useStatus()
 
   return (
     <View style={styles.frame}>
       {halted && (
-        <View
-          accessibilityRole="alert"
-          accessibilityLiveRegion="assertive"
-          style={[styles.banner, { paddingTop: insets.top + 10, backgroundColor: status.dangerBg, borderBottomColor: status.dangerBorder }]}
-        >
-          <SymbolView name={{ ios: 'exclamationmark.triangle.fill', android: 'warning' }} tintColor={status.dangerText} size={18} />
-          <View style={styles.copy}>
-            <Text style={[styles.title, { color: status.dangerText }]}>Buses are not running</Text>
-            <Text style={[styles.message, { color: status.dangerText }]}>
-              {message || 'Hub City Transit has stopped service for now.'}
-            </Text>
-          </View>
-        </View>
+        <AlertStrip
+          urgent
+          tone="danger"
+          icon={{ ios: 'exclamationmark.triangle.fill', android: 'warning' }}
+          title="Buses are not running"
+          message={message || 'Hub City Transit has stopped service for now.'}
+        />
       )}
       <SafeAreaInsetsContext.Provider value={halted ? { ...insets, top: 0 } : insets}>
         <View style={styles.frame}>{children}</View>
@@ -39,8 +31,4 @@ export default function ServiceHaltFrame({ children }: { children: React.ReactNo
 
 const styles = StyleSheet.create({
   frame: { flex: 1 },
-  banner: { flexDirection: 'row', alignItems: 'flex-start', gap: 10, paddingHorizontal: 20, paddingBottom: 12, borderBottomWidth: 1 },
-  copy: { flex: 1, gap: 2 },
-  title: { fontSize: 15, fontWeight: '800' },
-  message: { fontSize: 14, lineHeight: 19, fontWeight: '500' },
 })

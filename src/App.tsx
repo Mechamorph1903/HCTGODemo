@@ -14,6 +14,7 @@ import { AuthProvider } from '@/context/AuthContext'
 import { BusPositionsProvider } from '@/context/BusPositionsContext'
 import { ThemeProvider } from '@/context/ThemeContext'
 import { TransitDataProvider } from '@/context/TransitDataContext'
+import { FavoriteStopsProvider } from '@/context/FavoriteStopsContext'
 import { ServiceStatusProvider } from '@/context/ServiceStatusContext'
 import ServiceHaltFrame from '@/components/ServiceHaltFrame'
 import { fontAssets } from '@/constants/fonts'
@@ -148,6 +149,7 @@ function Frame() {
     <View style={[styles.frame, { backgroundColor: theme.background, borderColor: theme.border }]}>
       <AuthProvider>
         <TransitDataProvider>
+          <FavoriteStopsProvider>
           <ServiceStatusProvider>
             <BusPositionsProvider>
               <ServiceHaltFrame>
@@ -155,6 +157,7 @@ function Frame() {
               </ServiceHaltFrame>
             </BusPositionsProvider>
           </ServiceStatusProvider>
+          </FavoriteStopsProvider>
         </TransitDataProvider>
       </AuthProvider>
       <AlertHost />

@@ -16,8 +16,9 @@ import {
     getDoc,
     setDoc,
     updateDoc,
+    writeBatch,
 } from "firebase/firestore";
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { auth, db } from "../data/firebase.js";
 
 export const useAuth = () => {
@@ -109,23 +110,26 @@ export const useAuth = () => {
     setProfile((prev) => ({ ...prev, firstName, lastName, userName }));
   };
 
-  //adds/removes a route from the user's favorites in firestore and mirrors the change in local state
-  const toggleFavorite = async (stopId) => {
-    // If they have an old account without this array, default to empty so it doesn't crash
-    const currentFavorites = profile.favoriteStops || [];
-    const isFavorited = currentFavorites.includes(stopId);
-    
-    await updateDoc(doc(db, "users", uid), {
-      favoriteStops: isFavorited ? arrayRemove(stopId) : arrayUnion(stopId),
+  //takes ids out of the rider's favourites and puts others in, in firestore and then in local state.
+  //which ids those are is worked out in FavoriteStopsContext, which knows the poles.
+  //both go in one batch because firestore cannot remove from and add to the same list in one update,
+  //and changing single entries leaves alone anything the rider's other phone has saved since
+  const changeFavorites = useCallback(async ({ remove, add }) => {
+    if (!uid) return;
+    const userRef = doc(db, "users", uid);
+    const batch = writeBatch(db);
+    if (remove.length) batch.update(userRef, { favoriteStops: arrayRemove(...remove) });
+    if (add.length) batch.update(userRef, { favoriteStops: arrayUnion(...add) });
+    await batch.commit();
+
+    //signing in as someone else while that was saving: these are not their favourites
+    if (currentUid.current !== uid) return;
+    setProfile((prev) => {
+      if (!prev) return prev;
+      const kept = (prev.favoriteStops || []).filter((id) => !remove.includes(id));
+      return { ...prev, favoriteStops: [...kept, ...add.filter((id) => !kept.includes(id))] };
     });
-    
-    setProfile((prev) => ({
-      ...prev,
-      favoriteStops: isFavorited
-        ? currentFavorites.filter((id) => id !== stopId)
-        : [...currentFavorites, stopId],
-    }));
-  };
+  }, [uid]);
 
   //turns the anonymous account the rider already has into a real one. linkWithCredential keeps
   //the SAME uid, so their favourites and settings carry over untouched - creating a fresh
@@ -229,7 +233,7 @@ export const useAuth = () => {
 
   return {
     uid, profile, profileLoading, isAnonymous, email,
-    setName, toggleFavorite, isUsernameTaken, deleteProfile,
+    setName, changeFavorites, isUsernameTaken, deleteProfile,
     signUp, signIn, signOutRider,
   };
 };

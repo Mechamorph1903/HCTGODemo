@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { View, Text, ScrollView, Pressable, StyleSheet, ActivityIndicator, Animated, RefreshControl } from 'react-native'
+import { View, Text, ScrollView, Pressable, StyleSheet, ActivityIndicator, RefreshControl } from 'react-native'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { useLocalSearchParams, useRouter } from 'expo-router'
 import { SymbolView } from 'expo-symbols'
@@ -7,19 +7,20 @@ import MapboxGL from '@rnmapbox/maps'
 import { minutesToClockString, getNextArrivalStatus, routeDayEnd, stopScheduleOn, runsOf, nextRunDay, todayIndex, DAY_NAMES, daysInWords, runsOnDay } from '@/utils/schedule'
 import { useLiveBuses } from '@/context/BusPositionsContext'
 import { useTransitData } from '@/context/TransitDataContext'
-import { useAuthContext } from '@/context/AuthContext'
+import { useFavoriteStops } from '@/context/FavoriteStopsContext'
+import { useServiceStatus } from '@/context/ServiceStatusContext'
 import { buildLineCoords, resolveBusRoute, transferRoutesOf } from '@/utils/navigation'
 import { poleMates } from '@/utils/stopRoutes'
 import { featuresAt, photoAt } from '@/constants/poleFeatures'
 import StopPhoto from '@/components/StopPhoto'
 import ReportLink from '@/components/ReportLink'
 import { useTheme } from '@/hooks/use-theme'
-import { useStatus } from '@/hooks/use-status'
 import { routeLabel } from '@/utils/routeNames'
 import { useMapStyleURL } from '@/hooks/useMapStyle'
 import MapControls, { MAP_ORNAMENTS } from '@/components/MapControls'
 import { TRANSFER_STOP_IMAGES, transferStopStyle, notTransfer, isTransfer } from '@/constants/transferStop'
 import LiveBusNotice from '@/components/LiveBusNotice'
+import AlertStrip from '@/components/AlertStrip'
 import MapLegend from '@/components/MapLegend'
 import { useThemeContext } from '@/context/ThemeContext'
 import { stopLabelStyle } from '@/constants/stopLabels'
@@ -30,7 +31,6 @@ export default function RoutePage() {
   const theme = useTheme()
   //the stop names' colours follow the map, which follows the app's light or dark setting
   const { isDark } = useThemeContext()
-  const status = useStatus()
   const mapStyleURL = useMapStyleURL()
   const insets = useSafeAreaInsets()
   const mapRef = useRef<MapboxGL.MapView>(null)
@@ -43,7 +43,8 @@ export default function RoutePage() {
   const [selectedStopCoords, setSelectedStopCoords] = useState<[number, number] | null>(null)
   const busPositions = useLiveBuses()
   const { routes: allRoutes, allStops, busDocs, poles, loading: transitLoading, refresh } = useTransitData()
-  const { profile, toggleFavorite } = useAuthContext()
+  const { isFavorite, toggleFavorite } = useFavoriteStops()
+  const { halted: serviceHalted } = useServiceStatus()
 
   const [refreshing, setRefreshing] = useState(false)
   //the key to the dots and icons on each stop, folded away until asked for
@@ -126,9 +127,34 @@ export default function RoutePage() {
     )
   }
 
+  //how this route is running, as the strip along the top. suspended comes first: with no buses
+  //coming, how late they are does not matter. the same goes for a delay while dispatch has halted
+  //all service, which already has its own strip above this one
+  const posted = currRoute.routeStatus?.status === "Active" ? currRoute.routeStatus : null
+  const isDelay = posted?.type === "Delay"
+  const strip = currRoute.outOfService ? {
+    tone: 'danger' as const,
+    icon: { ios: 'exclamationmark.triangle.fill', android: 'warning' },
+    title: 'No buses on this route',
+    message: 'The times below are its normal timetable, for when service returns.',
+  } : posted && !(isDelay && serviceHalted) ? {
+    tone: 'warning' as const,
+    icon: isDelay
+      ? { ios: 'clock.fill', android: 'schedule' }
+      : { ios: 'exclamationmark.triangle.fill', android: 'warning' },
+    title: isDelay ? 'Buses are running late' : `${posted.type || 'Notice'} in effect`,
+    aside: isDelay && Number(posted.time) > 0 ? `+${posted.time} min` : undefined,
+    message: isDelay
+      ? 'The stop times below include the delay.'
+      : 'This route is running on a modified pattern.',
+    note: posted.details || undefined,
+  } : null
+
   return (
     <View style={[styles.container, { backgroundColor: theme.background }]}>
-      <View style={[styles.header, { backgroundColor: theme.background, borderBottomColor: theme.border, paddingTop: insets.top + 8 }]}>
+      {strip && <AlertStrip {...strip} />}
+      {/* the strip has already taken the status bar's space when there is one */}
+      <View style={[styles.header, { backgroundColor: theme.background, borderBottomColor: theme.border, paddingTop: (strip ? 0 : insets.top) + 8 }]}>
         <Pressable accessibilityRole="button" onPress={() => router.back()} accessibilityLabel="Go back">
           <SymbolView name={{ ios: 'chevron.left', android: 'arrow_back' }} tintColor={theme.textSecondary} size={22} />
         </Pressable>
@@ -151,51 +177,6 @@ export default function RoutePage() {
           />
         }
       >
-
-        {/* Suspended: no buses at all, set from admin. Said before anything else on the page,
-            because every timetable below it is the timetable for a bus that is not coming */}
-        {currRoute.outOfService && (
-          <View style={[styles.statusBanner, { backgroundColor: status.dangerBg, borderColor: status.dangerBorder }]}>
-            <View style={styles.statusTop}>
-              <View style={[styles.liveDot, { backgroundColor: status.dangerText }]} />
-              <Text style={[styles.statusLabel, { color: status.dangerText }]}>NO SERVICE</Text>
-            </View>
-            <Text style={[styles.statusBody, { color: theme.text }]}>
-              No buses are running on this route right now. The times below are its normal
-              timetable, for when service returns.
-            </Text>
-          </View>
-        )}
-
-        {/* Route status banner. flat like the rest of the page - one tinted block, no emoji, no
-            nested pastel boxes. the urgency comes from the pulsing dot and the size of the number,
-            not from colour everywhere: the first thing read is how late, then why */}
-        {currRoute.routeStatus?.status === "Active" && !currRoute.outOfService && (
-          <View style={[styles.statusBanner, { backgroundColor: status.warningBg, borderColor: status.warningBorder }]}>
-            <View style={styles.statusTop}>
-              <LiveDot color={status.warningText} />
-              <Text style={[styles.statusLabel, { color: status.warningText }]}>
-                {currRoute.routeStatus.type === "Delay" ? "DELAYED" : (currRoute.routeStatus.type || "NOTICE").toUpperCase()}
-              </Text>
-              {currRoute.routeStatus.type === "Delay" && Number(currRoute.routeStatus.time) > 0 && (
-                <Text style={[styles.statusMinutes, { color: status.warningText }]}>
-                  +{currRoute.routeStatus.time}<Text style={styles.statusUnit}> min</Text>
-                </Text>
-              )}
-            </View>
-            <Text style={[styles.statusBody, { color: theme.text }]}>
-              {currRoute.routeStatus.type === "Delay"
-                ? "Buses are running late. The stop times below include the delay."
-                : "This route is running on a modified pattern."
-              }
-            </Text>
-            {!!currRoute.routeStatus.details && (
-              <Text style={[styles.statusNote, { color: theme.textSecondary, borderTopColor: status.warningBorder }]}>
-                <Text style={{ fontWeight: '700' }}>Dispatch  </Text>{currRoute.routeStatus.details}
-              </Text>
-            )}
-          </View>
-        )}
 
         {/* Route info card */}
         <View style={[styles.infoCard, { borderLeftColor: currRoute.color }]}>
@@ -344,14 +325,14 @@ export default function RoutePage() {
                         accessibilityRole="button"
                         onPress={() => toggleFavorite(selectedStop.id)}
                         hitSlop={15}
-                        accessibilityLabel={`${profile?.favoriteStops?.includes(selectedStop.id) ? 'Remove from' : 'Add to'} favourites, ${selectedStop.name}`}
+                        accessibilityLabel={`${isFavorite(selectedStop.id) ? 'Remove from' : 'Add to'} favourites, ${selectedStop.name}`}
                       >
                         <SymbolView
-                          name={profile?.favoriteStops?.includes(selectedStop.id)
+                          name={isFavorite(selectedStop.id)
                             ? { ios: 'star.fill', android: 'star' }
                             : { ios: 'star', android: 'star_border' }
                           }
-                          tintColor={profile?.favoriteStops?.includes(selectedStop.id) ? '#FACC15' : theme.textMuted}
+                          tintColor={isFavorite(selectedStop.id) ? '#FACC15' : theme.textMuted}
                           size={22}
                         />
                       </Pressable>
@@ -509,21 +490,6 @@ export default function RoutePage() {
   )
 }
 
-//a slow fade in and out, to say "this is happening now" without moving anything on the page.
-//opacity only, on the native driver, so it costs nothing on the js thread
-function LiveDot({ color }: { color: string }) {
-  const opacity = useRef(new Animated.Value(1)).current
-  useEffect(() => {
-    const loop = Animated.loop(Animated.sequence([
-      Animated.timing(opacity, { toValue: 0.25, duration: 800, useNativeDriver: true }),
-      Animated.timing(opacity, { toValue: 1, duration: 800, useNativeDriver: true }),
-    ]))
-    loop.start()
-    return () => loop.stop()
-  }, [opacity])
-  return <Animated.View style={[styles.liveDot, { backgroundColor: color, opacity }]} />
-}
-
 const styles = StyleSheet.create({
   container: { flex: 1 },
   scroll: { flex: 1 },
@@ -531,14 +497,6 @@ const styles = StyleSheet.create({
   header: { flexDirection: 'row', alignItems: 'center', gap: 12, paddingHorizontal: 24, paddingVertical: 12, borderBottomWidth: 1 },
   headerTitle: { fontWeight: 'bold', fontSize: 18, letterSpacing: -0.3, flex: 1 },
   colorDot: { width: 12, height: 12, borderRadius: 6 },
-  statusBanner: { marginHorizontal: 24, marginTop: 16, paddingHorizontal: 16, paddingVertical: 14, borderWidth: 1, borderRadius: 12 },
-  statusTop: { flexDirection: 'row', alignItems: 'center', gap: 8 },
-  statusLabel: { fontSize: 12, fontWeight: '800', letterSpacing: 1.2 },
-  statusMinutes: { marginLeft: 'auto', fontSize: 24, fontWeight: '800', letterSpacing: -0.5 },
-  statusUnit: { fontSize: 13, fontWeight: '600', letterSpacing: 0 },
-  statusBody: { fontSize: 14, marginTop: 6, lineHeight: 20 },
-  statusNote: { fontSize: 13, marginTop: 10, paddingTop: 10, borderTopWidth: 1, lineHeight: 18 },
-  liveDot: { width: 8, height: 8, borderRadius: 4 },
   infoCard: { paddingLeft: 20, borderLeftWidth: 4, marginHorizontal: 24, marginTop: 16, marginBottom: 20 },
   routeTitle: { fontSize: 17, marginBottom: 10 },
   mapWrap: { height: 420, borderRadius: 12, overflow: 'hidden', marginHorizontal: 24 },

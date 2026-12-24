@@ -46,6 +46,7 @@ import DataUpdatedNotice from '@/components/DataUpdatedNotice'
 import LiveBusNotice from '@/components/LiveBusNotice'
 import { useThemeContext } from '@/context/ThemeContext'
 import { stopLabelStyle } from '@/constants/stopLabels'
+import BusChangeLabel from '@/components/BusChangeLabel'
 import { cleanText, MAX_SEARCH_LENGTH } from '@/utils/cleanText'
 
 
@@ -1063,16 +1064,8 @@ export default function Trip() {
   const planTrip = async () => {
     // 1. Basic Guards: Don't replan mid-trip or on weekends
     if (tripStarted) return
-    //no buses are running, so there is no trip to offer. the banner at the top says why
-    if (serviceHalted) {
-      setTripOptions([])
-      setOutOfArea(false)
-      setLongWalkOnly(false)
-      setNextBusMin(null)
-      setPastService(false)
-      setNoArriveByTrip(false)
-      return
-    }
+    //a halt does not stop planning: a rider can still look at how a trip would go on the normal
+    //timetable. what it stops is starting one, see canStartTrip
     const effectiveOrigin = originCoords || userLocation
     if (!effectiveOrigin || !destinationCoords.length || !allStops.length || !Object.keys(timetable).length) return
     
@@ -1595,11 +1588,11 @@ export default function Trip() {
   //Typing an origin or destination still re-plans immediately; only GPS drift is filtered.
   const lastPlanRef = useRef<{ origin: number[]; destination: number[] } | null>(null)
 
-  //a departure time, a posted delay or a halt invalidates the plan regardless of where the rider
+  //a departure time or a posted delay invalidates the plan regardless of where the rider
   //is. declared above the effect that plans, since effects run in order and it has to see this
   useEffect(() => {
     lastPlanRef.current = null
-  }, [departAt, timeMode, timetable, serviceHalted])
+  }, [departAt, timeMode, timetable])
 
   useEffect(() => {
     if (tripStarted) return
@@ -1621,7 +1614,7 @@ export default function Trip() {
 
     lastPlanRef.current = { origin: effectiveOrigin, destination: destinationCoords }
     planTrip()
-  }, [originCoords, destinationCoords, userLocation, timetable, departAt, timeMode, tripStarted, serviceHalted])
+  }, [originCoords, destinationCoords, userLocation, timetable, departAt, timeMode, tripStarted])
 
   //Turn-by-turn is fetched only for the option the rider is actually looking at. Every option is
   //planned with an estimated walk, which is what the list needs; the real Mapbox route is worth
@@ -1917,18 +1910,33 @@ export default function Trip() {
       if (seg.mode === 'walk') return
       const color = routeLookup[seg.mode]?.color ?? '#888'
       const isActive = tripStarted && i === activeSegmentIndex
+      //where the rider changes buses, the stop's name is drawn with the change (see busChanges)
+      const changesHere = !!selectedOption.segments[i + 1]?.transfer
       for (const [kind, name] of [['board', seg.boardStop], ['alight', seg.alightStop]] as const) {
         const stop = stopLookup[nodeKey(seg.mode, name)]
         if (!stop) continue
         features.push({
           type: 'Feature' as const,
-          properties: { color, name, kind, isActive },
+          properties: {
+            color, kind, isActive,
+            name: (kind === 'alight' && changesHere) || (kind === 'board' && seg.transfer?.sameStop) ? '' : name,
+          },
           geometry: { type: 'Point' as const, coordinates: [stop.coords[1], stop.coords[0]] },
         })
       }
     })
     return features.length ? { type: 'FeatureCollection' as const, features } : null
   }, [selectedOption, stopLookup, routeLookup, tripStarted, activeSegmentIndex])
+
+  //the stops where the rider gets off one bus for another, and which buses those are
+  const busChanges = useMemo(() => {
+    const busOf = (id: string) => ({ name: routeLookup[id]?.name ?? id, color: routeLookup[id]?.color ?? '#888888' })
+    return (selectedOption?.segments ?? []).flatMap((seg: any, i: number, segments: any[]) => {
+      const next = segments[i + 1]
+      const stop = next?.transfer && stopLookup[nodeKey(seg.mode, seg.alightStop)]
+      return stop ? [{ name: seg.alightStop, coords: stop.coords, from: busOf(seg.mode), to: busOf(next.mode) }] : []
+    })
+  }, [selectedOption, stopLookup, routeLookup])
 
   //"best route", not "fastest": a walking minute counts four times over (walkPenalty 4 in
   //planTrip), so the first option will not send someone on an 8 minute walk to shave two off
@@ -2452,6 +2460,7 @@ export default function Trip() {
               id="origin-pin"
               coordinate={[(originCoords || userLocation)![1], (originCoords || userLocation)![0]]}
               anchor={{ x: 0.5, y: 1 }}
+              allowOverlap
             >
               <View style={styles.destPin}>
                 {/* hollow, against the destination's solid flag: one is where you are, the
@@ -2471,6 +2480,7 @@ export default function Trip() {
               id="destination-pin"
               coordinate={[destinationCoords[1], destinationCoords[0]]}
               anchor={{ x: 0.5, y: 1 }}
+              allowOverlap
             >
               <View style={styles.destPin}>
                 <View style={styles.destPinHead}>
@@ -2502,6 +2512,20 @@ export default function Trip() {
               />
             </MapboxGL.ShapeSource>
           )}
+
+          {/* Where to change buses, as Green → Red under the stop's name. allowOverlap, or a phone
+              hides whichever of these and the two pins is drawn over another */}
+          {busChanges.map((change: any) => (
+            <MapboxGL.MarkerView
+              key={`change-${change.from.name}-${change.to.name}-${change.name}`}
+              id={`change-${change.from.name}-${change.to.name}-${change.name}`}
+              coordinate={[change.coords[1], change.coords[0]]}
+              anchor={{ x: 0.5, y: 0 }}
+              allowOverlap
+            >
+              <BusChangeLabel name={change.name} from={change.from} to={change.to} isDark={isDark} />
+            </MapboxGL.MarkerView>
+          ))}
 
           {/* Trip route buses */}
           {showPlanBuses && tripRouteBuses.length > 0 && (
@@ -2668,12 +2692,17 @@ export default function Trip() {
             </View>
           )}
 
-          {/* a plan for later: no Start Trip, just when it can be started */}
+          {/* a plan only: no Start Trip, just when it can be started. while service is halted nobody
+              knows when that is, so no bus time is promised */}
           {selectedOption && !canStartTrip && (
             <View style={[styles.navCard, { backgroundColor: theme.backgroundElement, marginTop: 16 }]}>
-              <Text style={{ fontSize: 14, fontWeight: '600', color: theme.text }}>{laterPlanWords}</Text>
+              <Text style={{ fontSize: 14, fontWeight: '600', color: theme.text }}>
+                {serviceHalted ? 'You can’t start this trip right now' : laterPlanWords}
+              </Text>
               <Text style={{ fontSize: 13, color: theme.textSecondary, marginTop: 4 }}>
-                Buses are not running right now, so this is a plan only. You can start a trip once service begins.
+                {serviceHalted
+                  ? 'Service is stopped, so this is a plan only, using the normal timetable. You can start a trip once buses are running again.'
+                  : 'Buses are not running right now, so this is a plan only. You can start a trip once service begins.'}
               </Text>
             </View>
           )}

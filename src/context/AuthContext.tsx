@@ -13,7 +13,7 @@ type AuthValue = {
   isAnonymous: boolean
   email: string | null
   setName: (details: { firstName: string; lastName: string; userName: string }) => Promise<void>
-  toggleFavorite: (stopId: string) => Promise<void>
+  changeFavorites: (change: { remove: string[]; add: string[] }) => Promise<void>
   isUsernameTaken: (candidate: string) => Promise<boolean>
   deleteProfile: () => Promise<void>
   signUp: (details: {

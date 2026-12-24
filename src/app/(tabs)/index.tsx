@@ -28,6 +28,7 @@ import { useThemeContext } from '@/context/ThemeContext'
 import { stopLabelStyle, HOME_LABEL_MIN_ZOOM } from '@/constants/stopLabels'
 import DataUpdatedNotice from '@/components/DataUpdatedNotice'
 import { useServiceStatus } from '@/context/ServiceStatusContext'
+import { useFavoriteStops } from '@/context/FavoriteStopsContext'
 
 export default function Home() {
   const theme = useTheme()
@@ -63,7 +64,8 @@ export default function Home() {
   const [selectedStop, setSelectedStop] = useState<any>(null)
   const [selectedStopCoords, setSelectedStopCoords] = useState<[number, number] | null>(null)
   const busPositions = useLiveBuses()
-  const { profile, toggleFavorite } = useAuthContext()
+  const { profile } = useAuthContext()
+  const { favorites, isFavorite, toggleFavorite } = useFavoriteStops()
 
   //where the rider is, for picking the stop on each favourite route that is nearest to them.
   //the map's own location layer reports it, so no extra permission prompt. updates under 50m are
@@ -228,7 +230,7 @@ export default function Home() {
   const { halted: serviceHalted } = useServiceStatus()
 
   const favoriteStopsData = useMemo(() => {
-    if (!profile?.favoriteStops?.length || !allStops.length) return []
+    if (!favorites.length) return []
 
     const minutes = clock.getHours() * 60 + clock.getMinutes()
     //each route says which days it runs through its runs, so "no service today" is per route now
@@ -241,10 +243,7 @@ export default function Home() {
       return { value: minutesToClockString(minutes + mins), label: '' }
     }
 
-    return profile.favoriteStops.map((stopId: string) => {
-      const baseStop = allStops.find((s: any) => s.id === stopId)
-      if (!baseStop) return null
-      
+    return favorites.map(({ key, stop: baseStop }) => {
       //every route's document at the favourite's pole
       const allPoles = poleMates(baseStop, allStops)
       const servedRouteIds = [...new Set(allPoles.map((s: any) => s.routeId))]
@@ -293,9 +292,9 @@ export default function Home() {
         return { route, etaObj, lastBus }
       })
 
-      return { stopId, stopName: baseStop.name, routeETAs, features: featuresAt(baseStop, poles) }
-    }).filter(Boolean)
-  }, [profile?.favoriteStops, busPositions, allStops, routes, clock, serviceHalted, poles])
+      return { key, stopName: baseStop.name, routeETAs, features: featuresAt(baseStop, poles) }
+    })
+  }, [favorites, busPositions, allStops, routes, clock, serviceHalted, poles])
 
   const handleManualRefresh = async () => {
     setIsManualRefreshing(true)
@@ -563,13 +562,13 @@ export default function Home() {
                         <Text style={{ fontSize: 11, color: '#ef4444', fontWeight: '500', marginTop: 2 }}>Skipped — detour in effect</Text>
                       )}
                     </View>
-                    <Pressable accessibilityRole="button" onPress={() => toggleFavorite(selectedStop.id)} hitSlop={15} accessibilityLabel={`${profile?.favoriteStops?.includes(selectedStop.id) ? 'Remove from' : 'Add to'} favourites, ${selectedStop.name}`}>
+                    <Pressable accessibilityRole="button" onPress={() => toggleFavorite(selectedStop.id)} hitSlop={15} accessibilityLabel={`${isFavorite(selectedStop.id) ? 'Remove from' : 'Add to'} favourites, ${selectedStop.name}`}>
                       <SymbolView
-                        name={profile?.favoriteStops?.includes(selectedStop.id)
+                        name={isFavorite(selectedStop.id)
                           ? { ios: 'star.fill', android: 'star' }
                           : { ios: 'star', android: 'star_border' }
                         }
-                        tintColor={profile?.favoriteStops?.includes(selectedStop.id) ? '#FACC15' : theme.textMuted}
+                        tintColor={isFavorite(selectedStop.id) ? '#FACC15' : theme.textMuted}
                         size={22}
                       />
                     </Pressable>
@@ -649,8 +648,8 @@ export default function Home() {
             <Text style={[styles.favSub, { color: theme.textMuted }]}>Tap the star on any map stop to save it here.</Text>
           )}
           
-          {favoriteStopsData.map(({ stopId, stopName, routeETAs, features }: any, index: number) => (
-            <View key={`fav-stop-${stopId}`}>
+          {favoriteStopsData.map(({ key, stopName, routeETAs, features }: any, index: number) => (
+            <View key={`fav-stop-${key}`}>
               {/* the stop's name, then small icons for what is there - the same icons as the route
                   page, with the words read out for screen readers */}
               <View

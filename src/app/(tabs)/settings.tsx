@@ -5,6 +5,7 @@ import { useFocusEffect, useRouter } from 'expo-router'
 import { SymbolView } from 'expo-symbols'
 import { useAuthContext } from '@/context/AuthContext'
 import { useTransitData } from '@/context/TransitDataContext'
+import { useFavoriteStops } from '@/context/FavoriteStopsContext'
 import { useTheme } from '@/hooks/use-theme'
 import { useStatus } from '@/hooks/use-status'
 import { routesServingStop } from '@/utils/stopRoutes'
@@ -28,7 +29,8 @@ export default function SettingsPage() {
   const { routes, allStops, loading } = useTransitData()
   const [showDeleteConfirm, setShowDeleteConfirm] = useState(false)
   const [deleting, setDeleting] = useState(false)
-  const { profile, profileLoading, toggleFavorite, deleteProfile, isAnonymous, email, signOutRider } = useAuthContext()
+  const { favorites, toggleFavorite } = useFavoriteStops()
+  const { profile, profileLoading, deleteProfile, isAnonymous, email, signOutRider } = useAuthContext()
   const { preference, setTheme: setThemeChoice } = useThemeContext()
   const router = useRouter()
   //home and work, read from the phone each time settings comes into view, so one just set or
@@ -198,17 +200,13 @@ export default function SettingsPage() {
             {!profile?.favoriteStops?.length && (
               <Text style={[styles.emptyNote, { color: theme.textMuted }]}>No stops saved yet. Tap a stop on the map and star it.</Text>
             )}
-            {profile?.favoriteStops?.map((stopId: string) => {
-              const stop = allStops.find((s: any) => s.id === stopId)
-              if (!stop) return null
-              
+            {favorites.map(({ key, stop }) => {
               //every route that calls here, not just the one this document belongs to - a pole
-              //served by Blue and Green is two stop documents, and a rider standing at it does
-              //not care which of them we happened to save
+              //served by Blue and Green is two stop documents, and the favourite is the pole
               const serving = routesServingStop(stop, allStops, routes)
 
               return (
-                <View key={stopId}>
+                <View key={key}>
                   <View style={styles.stopRow}>
                     <View style={styles.stopBody}>
                       <Text style={[styles.stopName, { color: theme.text }]} numberOfLines={2}>{stop.name}</Text>
@@ -217,7 +215,7 @@ export default function SettingsPage() {
                       </Text>
                     </View>
 
-                    <Pressable accessibilityRole="button" onPress={() => toggleFavorite(stopId)} hitSlop={10} style={styles.stopStar} accessibilityLabel={`Remove from favourites, ${stop.name}`}>
+                    <Pressable accessibilityRole="button" onPress={() => toggleFavorite(stop.id)} hitSlop={10} style={styles.stopStar} accessibilityLabel={`Remove from favourites, ${stop.name}`}>
                       <SymbolView name={{ ios: 'star.fill', android: 'star' }} tintColor="#FACC15" size={20} />
                     </Pressable>
                   </View>

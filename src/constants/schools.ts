@@ -1,28 +1,33 @@
-//Hattiesburg's three colleges and their colours, so a student can spot their own school's places in
-//Explore without reading to the end of a long name.
+//the colleges and schools whose places wear their colours in Explore, so a student can spot their
+//own school's without reading to the end of a long name.
 //
-//a place belongs to a school when its name says so. staff end the name with (USM), (PRCC) or (WCU)
-//on the dashboard's Places page, and the schools' full names count too. only the name is checked, not
-//the address: plenty of places on William Carey Parkway have nothing to do with the university
+//staff keep the real list on the dashboard, under Schools on the Places page (see useSchools). this
+//one is what shows before that has loaded, or if it never has. the dashboard starts from the same
+//list, in its utils/schools.js
 
-type School = {
-  name: RegExp
-  //the icon and the circle behind it, in the school's two colours
-  circle: string
-  icon: string
-  //the words under the place's name. the true colour where it can be read, a darker or lighter shade
-  //where it cannot: gold on white and maroon on black both all but disappear
-  textLight: string
-  textDark: string
+export type School = {
+  //the letters on the end of its places' names, like (USM)
+  key: string
+  name: string
+  //other names that mean this school
+  aliases: string[]
+  //the circle and the words, then the icon in the circle
+  primary: string
+  secondary: string
+  //a path in Storage, shown on all its places instead of the circle and icon
+  logo?: string | null
 }
 
-const SCHOOLS: School[] = [
-  //USM: black and gold
-  { name: /\bUSM\b|\bSouthern Miss\b|University of Southern Mississippi/i, circle: '#FFC72C', icon: '#000000', textLight: '#8A6100', textDark: '#FFC72C' },
-  //PRCC: maroon and gold
-  { name: /\bPRCC\b|Pearl River Community College/i, circle: '#76212D', icon: '#FDBB2D', textLight: '#76212D', textDark: '#D58C98' },
-  //William Carey: red, black and white
-  { name: /\bWCU\b|\bWilliam Carey\b|\(Carey\)/i, circle: '#B10023', icon: '#FFFFFF', textLight: '#B10023', textDark: '#FF5A6E' },
+export const DEFAULT_SCHOOLS: School[] = [
+  { key: 'USM', name: 'University of Southern Mississippi', aliases: ['USM', 'Southern Miss'], primary: '#FFC72C', secondary: '#000000' },
+  { key: 'PRCC', name: 'Pearl River Community College', aliases: ['PRCC'], primary: '#76212D', secondary: '#FDBB2D' },
+  { key: 'WCU', name: 'William Carey University', aliases: ['WCU', 'William Carey'], primary: '#B10023', secondary: '#FFFFFF' },
+  { key: 'HHS', name: 'Hattiesburg High School', aliases: [], primary: '#5B2C9F', secondary: '#FFC72C' },
+  {
+    key: 'HPSD', name: 'Hattiesburg Public School District',
+    aliases: ['Hawkins Elementary', 'Thames Elementary', 'Woodley Elementary', 'Rowan Elementary', 'Grace Christian Elementary', 'Burger Middle', 'Lillie Burney', 'Mary Bethune'],
+    primary: '#5B2C9F', secondary: '#FFC72C',
+  },
+  { key: 'SHCS', name: 'Sacred Heart Catholic School', aliases: ['Sacred Heart School', 'Sacred Heart Catholic High School'], primary: '#034CB2', secondary: '#FFFFFF' },
+  { key: 'PCS', name: 'Presbyterian Christian School', aliases: ['Presbyterian Christian'], primary: '#034CB2', secondary: '#FFFFFF' },
 ]
-
-export const schoolOf = (placeName: string) => SCHOOLS.find((s) => s.name.test(placeName)) ?? null

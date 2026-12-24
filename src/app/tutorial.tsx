@@ -117,6 +117,7 @@ const TOPICS: Topic[] = [
     steps: [
       "This week shows events around town, with whether a bus can get you there and home. Tap one to plan a trip to it.",
       'Browse by category, or scroll the whole list.',
+      'Type in the box under Local Directory to check a place is there. With a category chosen, it searches just that category.',
       'Pull down to refresh if something looks out of date.',
       'Tap a place to plan a trip straight there.',
     ],

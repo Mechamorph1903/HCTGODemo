@@ -1,17 +1,20 @@
 import { useRef, useState, useMemo } from 'react'
-import { View, Text, ScrollView, Pressable, StyleSheet, ActivityIndicator, FlatList, RefreshControl } from 'react-native'
+import { View, Text, ScrollView, Pressable, StyleSheet, ActivityIndicator, FlatList, RefreshControl, TextInput } from 'react-native'
 import EventCalendar from '@/components/EventCalendar'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { useRouter } from 'expo-router'
 import { SymbolView } from 'expo-symbols'
 import { useTheme } from '@/hooks/use-theme'
 import { useThemeContext } from '@/context/ThemeContext'
-import { schoolOf } from '@/constants/schools'
+import { useSchools } from '@/hooks/useSchools'
 import HelpButton from '@/components/HelpButton'
+import PlaceIcon from '@/components/PlaceIcon'
 import { useExplorePlaces } from '@/hooks/useExplorePlaces'
 import { useExploreEvents } from '@/hooks/useExploreEvents'
 import { useTransitData } from '@/context/TransitDataContext'
 import { servedStopsOf } from '@/utils/eventReach'
+import { indexDirectory, searchDirectory } from '@/utils/directorySearch'
+import { cleanText, MAX_SEARCH_LENGTH } from '@/utils/cleanText'
 
 // 1. The Clean UI Lookup Table
 // Keys must exactly match the group categories defined in your Cloud Function
@@ -26,7 +29,7 @@ const CATEGORY_UI: Record<string, { label: string, icon: any, color: string }> =
   'sports': { label: 'Sports & Gyms', icon: { ios: 'figure.run', android: 'fitness_center' }, color: '#f97316' },
   'shopping': { label: 'Shopping', icon: { ios: 'bag.fill', android: 'shopping_bag' }, color: '#8B5CF6' },
   'study': { label: 'Books & Study', icon: { ios: 'book.fill', android: 'menu_book' }, color: '#EF4444' },
-  'campus': { label: 'University', icon: { ios: 'graduationcap.fill', android: 'school' }, color: '#3B82F6' },
+  'campus': { label: 'Education', icon: { ios: 'graduationcap.fill', android: 'school' }, color: '#3B82F6' },
   'worship': { label: 'Places of Worship', icon: { ios: 'building.columns.fill', android: 'church', web: 'account_balance' }, color: '#6366F1' },
   'banks': { label: 'Banks & ATMs', icon: { ios: 'dollarsign.circle.fill', android: 'local_atm' }, color: '#059669' },
   'beauty': { label: 'Beauty & Salon', icon: { ios: 'scissors', android: 'content_cut' }, color: '#F472B6' },
@@ -39,7 +42,7 @@ const FILTER_TABS = ['All', ...Object.keys(CATEGORY_UI)]
 //the last a bus is out, the same cut-off the trip planner holds every trip to
 const LAST_BUS_MIN = 18 * 60 + 30
 
-//the directory's title and filters are the list's first row, because a row is what a list can pin
+//the directory's title, search and filters are the list's first row, because a row is what a list can pin
 const FILTERS_ROW = { id: 'directory-filters' }
 
 export default function Explore() {
@@ -52,6 +55,7 @@ export default function Explore() {
   //used to read the whole collection on every visit to the tab
   const { places, loading, refreshing, refresh } = useExplorePlaces()
   const { events, refreshing: refreshingEvents, refresh: refreshEvents } = useExploreEvents()
+  const { schoolOf, refresh: refreshSchools } = useSchools()
   const { routes, allStops } = useTransitData()
 
   //the stops buses really call at today, and when the first one is out - what every event's
@@ -67,6 +71,7 @@ export default function Explore() {
     router.push({ pathname: '/trip', params: { destName: e.venue || e.title, destLat: e.coords[0], destLng: e.coords[1] } })
   }
   const [activeCategory, setActiveCategory] = useState('All')
+  const [query, setQuery] = useState('')
 
   const listRef = useRef<FlatList>(null)
   const scrollY = useRef(0)
@@ -74,16 +79,32 @@ export default function Explore() {
   const [calendarHeight, setCalendarHeight] = useState(0)
   const [listHeight, setListHeight] = useState(0)
 
-  //with the filters pinned, a new category starts from its first place rather than however far down
-  //the last one had been scrolled
+  //with the filters pinned, a new category or search starts from its first place rather than however
+  //far down the last one had been scrolled
+  const backToFirstPlace = () => {
+    if (scrollY.current > calendarHeight) listRef.current?.scrollToOffset({ offset: calendarHeight, animated: false })
+  }
   const chooseCategory = (cat: string) => {
     setActiveCategory(cat)
-    if (scrollY.current > calendarHeight) listRef.current?.scrollToOffset({ offset: calendarHeight, animated: false })
+    backToFirstPlace()
+  }
+  const search = (text: string) => {
+    setQuery(cleanText(text))
+    backToFirstPlace()
+  }
+  //brings the search box to the top as the keyboard opens, or the results would be under the keyboard
+  const showSearch = () => {
+    if (scrollY.current < calendarHeight) listRef.current?.scrollToOffset({ offset: calendarHeight, animated: true })
   }
 
   // 2. Exact Match Filtering & Sorting
+  const directory = useMemo(
+    () => indexDirectory(places.filter((p: any) => p.active !== false && !p.hidden)), // Hides closed or manually hidden places
+    [places]
+  )
   const filteredPlaces = useMemo(() => {
-    let result = places.filter(p => p.active !== false && !p.hidden) // Hides closed or manually hidden places
+    //the search looks inside whichever category is chosen, and through everything on All
+    let result: any[] = searchDirectory(directory, query)
 
     if (activeCategory !== 'All') {
       // Looks directly at the 'categories' array from the new Cloud Function
@@ -92,7 +113,7 @@ export default function Explore() {
 
     // Sort alphabetically so it's easy to scroll through
     return result.sort((a, b) => a.name.localeCompare(b.name))
-  }, [places, activeCategory])
+  }, [directory, query, activeCategory])
   const rows = useMemo(() => [FILTERS_ROW, ...filteredPlaces], [filteredPlaces])
 
   //the title stays put, the same as on every other tab
@@ -133,7 +154,27 @@ export default function Explore() {
   const directoryFilters = (
     <View style={[styles.section, { backgroundColor: theme.background, borderBottomColor: theme.border }]}>
       <Text style={[styles.sectionTitle, { color: theme.text }]}>Local Directory</Text>
-      <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.carouselContent}>
+      <View style={[styles.searchBox, { backgroundColor: theme.inputBackground }]}>
+        <SymbolView name={{ ios: 'magnifyingglass', android: 'search' }} tintColor={theme.textMuted} size={18} />
+        <TextInput
+          value={query}
+          onChangeText={search}
+          onFocus={showSearch}
+          maxLength={MAX_SEARCH_LENGTH}
+          placeholder={activeCategory === 'All' ? 'Search places' : `Search ${CATEGORY_UI[activeCategory].label}`}
+          placeholderTextColor={theme.textMuted}
+          autoCorrect={false}
+          returnKeyType="search"
+          accessibilityLabel={activeCategory === 'All' ? 'Search the local directory' : `Search ${CATEGORY_UI[activeCategory].label}`}
+          style={[styles.searchInput, { color: theme.text }]}
+        />
+        {query.length > 0 && (
+          <Pressable accessibilityRole="button" onPress={() => search('')} hitSlop={10} accessibilityLabel="Clear search">
+            <SymbolView name={{ ios: 'xmark.circle.fill', android: 'cancel' }} tintColor={theme.textMuted} size={18} />
+          </Pressable>
+        )}
+      </View>
+      <ScrollView horizontal showsHorizontalScrollIndicator={false} keyboardShouldPersistTaps="handled" contentContainerStyle={styles.carouselContent}>
         {FILTER_TABS.map(cat => {
           // "All" doesn't have a record in CATEGORY_UI, so handle it manually
           const label = cat === 'All' ? 'All' : CATEGORY_UI[cat]?.label || cat
@@ -180,12 +221,15 @@ export default function Explore() {
         onLayout={(e) => setListHeight(e.nativeEvent.layout.height)}
         onScroll={(e) => { scrollY.current = e.nativeEvent.contentOffset.y }}
         scrollEventThrottle={16}
+        //the first tap on Go or a filter works with the keyboard up, and scrolling puts it away
+        keyboardShouldPersistTaps="handled"
+        keyboardDismissMode="on-drag"
         keyExtractor={(item) => item.id}
         //always tall enough to keep the filters pinned. without it, a category with three places would
         //pull the page back up and move the filters out from under the rider's finger
         contentContainerStyle={{ paddingBottom: 40, minHeight: calendarHeight + listHeight }}
         refreshControl={
-          <RefreshControl refreshing={refreshing || refreshingEvents} onRefresh={() => { refresh(); refreshEvents() }} tintColor={theme.textMuted} />
+          <RefreshControl refreshing={refreshing || refreshingEvents} onRefresh={() => { refresh(); refreshEvents(); refreshSchools() }} tintColor={theme.textMuted} />
         }
         showsVerticalScrollIndicator={true}
         ItemSeparatorComponent={({ leadingItem }) => leadingItem === FILTERS_ROW ? null : (
@@ -199,8 +243,12 @@ export default function Explore() {
         )}
         //not ListEmptyComponent: with the filters as a row, the list is never empty
         ListFooterComponent={filteredPlaces.length > 0 ? null :
-          <Text style={{ color: theme.textMuted, textAlign: 'center', marginTop: 40 }}>
-            No active places found in this category.
+          <Text style={{ color: theme.textMuted, textAlign: 'center', marginTop: 40, marginHorizontal: 24 }}>
+            {!query.trim()
+              ? 'No active places found in this category.'
+              : activeCategory === 'All'
+                ? `Nothing in the directory matches “${query.trim()}”.`
+                : `Nothing in ${CATEGORY_UI[activeCategory].label} matches “${query.trim()}”. Tap All to search every category.`}
           </Text>
         }
         renderItem={({ item }) => {
@@ -209,16 +257,19 @@ export default function Explore() {
           // Grab the primary category (the first one in the array) to decide the icon
           const primaryCat = item.categories?.[0] || 'food'
           const uiConfig = CATEGORY_UI[primaryCat] || CATEGORY_UI['food']
-          //a college's places keep their icon but wear the school's colours
+          //a school's places keep their icon but wear the school's colours
           const school = schoolOf(item.name)
           const labelColor = school ? (isDark ? school.textDark : school.textLight) : uiConfig.color
 
           return (
             <View style={[styles.placeCard]}>
-              {/* Category Tinted Icon Circle */}
-              <View style={[styles.iconCircle, { backgroundColor: school?.circle ?? uiConfig.color + '15' }]}>
-                <SymbolView name={uiConfig.icon} tintColor={school?.icon ?? uiConfig.color} size={22} />
-              </View>
+              {/* its own logo, then its school's, then the category's icon */}
+              <PlaceIcon
+                logo={item.logo ?? school?.logo}
+                icon={uiConfig.icon}
+                color={school?.icon ?? uiConfig.color}
+                background={school?.circle ?? uiConfig.color + '15'}
+              />
 
               <View style={styles.placeInfo}>
                 <Text style={[styles.placeName, { color: theme.text }]} numberOfLines={1}>
@@ -267,6 +318,8 @@ const styles = StyleSheet.create({
   headerTitle: { fontSize: 22, fontWeight: '900', letterSpacing: -0.3 },
   section: { paddingTop: 8, paddingBottom: 12, marginBottom: 8, borderBottomWidth: StyleSheet.hairlineWidth },
   sectionTitle: { fontSize: 18, fontWeight: '700', marginBottom: 12, paddingHorizontal: 24 },
+  searchBox: { flexDirection: 'row', alignItems: 'center', gap: 10, height: 44, marginHorizontal: 24, marginBottom: 12, paddingHorizontal: 14, borderRadius: 12 },
+  searchInput: { flex: 1, fontSize: 16, paddingVertical: 0 },
   carouselContent: { paddingHorizontal: 24, gap: 12 },
   
   // Event Cards
@@ -284,13 +337,6 @@ const styles = StyleSheet.create({
     marginHorizontal: 15,
     marginBottom: 2,
     gap: 12,
-  },
-  iconCircle: {
-    width: 44,
-    height: 44,
-    borderRadius: 22,
-    alignItems: 'center',
-    justifyContent: 'center',
   },
   placeInfo: { flex: 1, paddingRight: 4 },
   placeName: { fontSize: 16, fontWeight: '700', marginBottom: 2 },
