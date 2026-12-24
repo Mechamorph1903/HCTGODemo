@@ -12,6 +12,8 @@ type Props = {
   message: string
   //what dispatch typed, under the app's own words
   note?: string
+  //a second piece of news about the same route, below the first and its note
+  more?: string
   //interrupts a screen reader. only for a halt, which changes everything on screen
   urgent?: boolean
 }
@@ -19,7 +21,7 @@ type Props = {
 //the strip across the top of the screen that says how service is running: red when buses are
 //stopped, amber when a route is late. one component, so a halt and a delay always look like the
 //same kind of news. it takes the status bar's space itself, so whatever sits under it must not
-export default function AlertStrip({ tone, icon, title, aside, message, note, urgent = false }: Props) {
+export default function AlertStrip({ tone, icon, title, aside, message, note, more, urgent = false }: Props) {
   const insets = useSafeAreaInsets()
   const status = useStatus()
   const colors = tone === 'danger'
@@ -44,6 +46,7 @@ export default function AlertStrip({ tone, icon, title, aside, message, note, ur
             <Text style={styles.noteFrom}>Dispatch: </Text>{note}
           </Text>
         )}
+        {!!more && <Text style={[styles.message, styles.more, { color: colors.text }]}>{more}</Text>}
       </View>
     </View>
   )
@@ -57,4 +60,5 @@ const styles = StyleSheet.create({
   aside: { fontSize: 15, fontWeight: '800' },
   message: { fontSize: 14, lineHeight: 19, fontWeight: '500' },
   noteFrom: { fontWeight: '800' },
+  more: { marginTop: 8 },
 })

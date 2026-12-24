@@ -3,18 +3,48 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { useRouter } from 'expo-router'
 import { SymbolView } from 'expo-symbols'
 import { useTransitData } from '@/context/TransitDataContext'
+import { useServiceStatus } from '@/context/ServiceStatusContext'
 import { useTheme } from '@/hooks/use-theme'
 import HelpButton from '@/components/HelpButton'
 import DataUpdatedNotice from '@/components/DataUpdatedNotice'
 import { routeLabel } from '@/utils/routeNames'
 import { fonts } from '@/constants/fonts'
-import { readableTextColor } from '@/utils/contrast'
+import { fadedColor, readableTextColor } from '@/utils/contrast'
+import { Fonts, Status } from '@/constants/theme'
+import { skippedStopsOf } from '@/utils/detour'
+
+//the band along the bottom of a card when something is wrong with the route, or null when it is
+//running normally. suspended comes first: with no buses coming, how late they are does not matter.
+//amber for late or detoured and red for no buses, the same as the strip on the route's own page.
+//a route skipping stops is on a detour, and can be late at the same time
+const bandOf = (route: any, skipped: number, noService: boolean) => {
+  if (noService) {
+    return { text: 'NO SERVICE', aside: '', color: Status.dark.dangerText, icon: { ios: 'exclamationmark.triangle.fill', android: 'warning' } }
+  }
+  const posted = route.routeStatus?.status === 'Active' ? route.routeStatus : null
+  if (posted?.type === 'Delay') {
+    return {
+      text: skipped ? 'DELAYED · DETOUR' : 'DELAYED',
+      aside: Number(posted.time) > 0 ? `+${posted.time} MIN` : '',
+      color: Status.dark.warningText,
+      icon: { ios: 'clock.fill', android: 'schedule' },
+    }
+  }
+  if (!posted && !skipped) return null
+  return {
+    text: 'DETOUR',
+    aside: skipped ? `${skipped} ${skipped === 1 ? 'STOP' : 'STOPS'} SKIPPED` : '',
+    color: Status.dark.warningText,
+    icon: { ios: 'exclamationmark.triangle.fill', android: 'warning' },
+  }
+}
 
 export default function RoutesPage() {
   const theme = useTheme()
   const insets = useSafeAreaInsets()
   const router = useRouter()
-  const { routes, loading } = useTransitData()
+  const { routes, allStops, loading } = useTransitData()
+  const { halted: serviceHalted } = useServiceStatus()
 
   if (loading) {
     return (
@@ -31,57 +61,47 @@ export default function RoutesPage() {
   const regularRoutes = visible.filter((r: any) => !r.isSpecial)
 
   const renderRouteCard = (route: any, index: number) => {
-    //black or white, whichever reads better on this route's colour (see utils/contrast.ts)
-    const onRoute = readableTextColor(route.color, theme.text)
+    //a halt stops every route, so each card says so. nothing is saved on the routes themselves, which
+    //is why they go back to what they were, delays and suspensions included, once it is lifted
+    const noService = serviceHalted || !!route.outOfService
+    //a route with no buses stays in the list, faded. hiding it would read as the app losing it
+    const cardColor = noService && route.color ? fadedColor(route.color, theme.background) : route.color
+    //black or white, whichever reads better on that colour (see utils/contrast.ts)
+    const onRoute = readableTextColor(cardColor, theme.text)
+    const band = bandOf(route, skippedStopsOf(route, allStops).length, noService)
     return (
     <Pressable
       accessibilityRole="button"
       key={route.id}
       onPress={() => router.push(`/route/${route.id}` as any)}
-      style={[
-        styles.card,
-        { borderColor: route.color, backgroundColor: route.color},
-        //suspended routes stay in the list, faded. hiding one would read as the app losing it
-        route.outOfService && { opacity: 0.55 },
-        index > 0 && styles.cardShadow,
-      ]}
+      //the shadow stays on the outside, so each card still looks stacked on the one above it, and
+      //falls across that card's band too
+      style={[{ backgroundColor: theme.background }, index > 0 && styles.cardShadow]}
     >
+      <View style={[styles.cardBody, { backgroundColor: cardColor }]}>
+        <View style={styles.nameCol}>
+          <Text style={[styles.routeName, { color: onRoute }]}>
+            {routeLabel(route, 'Line')} {route.alt}
+          </Text>
+          {route.passThru && Array.isArray(route.passThru) && route.passThru.length > 0 && (
+            <View style={styles.passRow}>
+              <Text style={[styles.passText, { color: onRoute, opacity: 0.8 }]} numberOfLines={1}>
+                {route.passThru.join('  ·  ')}
+              </Text>
+            </View>
+          )}
+        </View>
 
-      <View style={styles.nameCol}>
-        <Text style={[styles.routeName, { color: onRoute }]}>
-          {routeLabel(route, 'Line')} {route.alt}
-        </Text>
-        {route.passThru && Array.isArray(route.passThru) && route.passThru.length > 0 && (
-          <View style={styles.passRow}>
-            <Text style={[styles.passText, { color: onRoute, opacity: 0.8 }]} numberOfLines={1}>
-              {route.passThru.join('  ·  ')}
-            </Text>
-          </View>
-        )}
+        <SymbolView name={{ ios: 'arrow.right', android: 'arrow_forward' }} tintColor={onRoute} size={38} />
       </View>
 
-      <View style={styles.statusCol}>
-        {route.outOfService ? (
-          <View style={[styles.statusBadge, { borderColor: theme.textMuted, backgroundColor: theme.background }]}>
-            <View style={[styles.pingDot, { backgroundColor: theme.textMuted }]} />
-            <Text style={{ fontSize: 12, fontWeight: '700', fontFamily: 'monospace', color: theme.textMuted }}>
-              No service
-            </Text>
-          </View>
-        ) : route.routeStatus?.status === "Active" && (
-          <View style={[styles.statusBadge, route.routeStatus.type === "Delay"
-            ? { borderColor: '#F59E0B', backgroundColor: theme.background }
-            : { borderColor: '#EF4444', backgroundColor: theme.background }
-          ]}>
-            <View style={[styles.pingDot, { backgroundColor: route.routeStatus.type === "Delay" ? '#F59E0B' : '#EF4444' }]} />
-            <Text style={{ fontSize: 12, fontWeight: '700', fontFamily: 'monospace', color: route.routeStatus.type === "Delay" ? '#F59E0B' : '#EF4444' }}>
-              {route.routeStatus.type === "Delay" ? "Delay" : "Detour"}
-            </Text>
-          </View>
-        )}
-      </View>
-
-      <SymbolView name={{ ios: 'arrow.right', android: 'arrow_forward' }} tintColor={onRoute} size={38} />
+      {band && (
+        <View style={styles.band}>
+          <SymbolView name={band.icon as any} tintColor={band.color} size={16} />
+          <Text style={[styles.bandText, styles.bandTitle, { color: band.color }]} numberOfLines={1}>{band.text}</Text>
+          {!!band.aside && <Text style={[styles.bandText, { color: band.color }]}>{band.aside}</Text>}
+        </View>
+      )}
     </Pressable>
     )
   }
@@ -125,26 +145,29 @@ const styles = StyleSheet.create({
   title: { fontSize: 22, fontWeight: '900', letterSpacing: -0.3 },
   list: { paddingHorizontal: 0, gap: 0 },
   sectionLabel: { fontSize: 11, fontWeight: '600', letterSpacing: 1.5, paddingHorizontal: 20, marginBottom: 8 },
-  card: {
+  cardBody: {
+    height: 180,
     flexDirection: 'row',
     alignItems: 'center',
-    borderLeftWidth: 8,
-    paddingHorizontal: 20,
+    paddingLeft: 28,
+    paddingRight: 20,
     paddingVertical: 25,
-    minHeight: 80,
-    height: 180,
     gap: 12,
-    borderTopLeftRadius: 0,
-    borderBottomLeftRadius: 0,
-    borderBottomRightRadius: 0,
   },
+  //under the body rather than over it, so a card with a band keeps the same room for its name as
+  //the others. near black on every route colour and in both themes, like the sign on the front of
+  //a bus - not full black, which swallows the next card's shadow. it casts none itself: it is part
+  //of its card, and the shadow comes from the card below
+  band: {
+    flexDirection: 'row', alignItems: 'center', gap: 8, minHeight: 40,
+    paddingLeft: 28, paddingRight: 20, paddingVertical: 8, backgroundColor: '#26262B',
+  },
+  bandText: { fontSize: 14, fontWeight: '700', letterSpacing: 2, fontFamily: Fonts?.mono },
+  bandTitle: { flex: 1 },
   cardShadow: {boxShadow: '0 -8px 12px rgba(0,0,0,0.35)',},
   colorDot: { width: 20, height: 20, borderRadius: 6 },
   nameCol: { flex: 1, gap: 4 },
   routeName: { fontSize: 28, fontFamily: fonts.heading4 },
   passRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 12 },
   passText: { fontSize: 14 },
-  statusCol: { marginRight: 4 },
-  statusBadge: { flexDirection: 'row', alignItems: 'center', gap: 6, paddingHorizontal: 10, paddingVertical: 6, borderRadius: 12 },
-  pingDot: { width: 6, height: 6, borderRadius: 3 },
 })

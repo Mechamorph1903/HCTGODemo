@@ -65,3 +65,14 @@ export const readableTextColor = (background: string | undefined | null, fallbac
   const onLight = contrastRatio(bg, luminance([255, 255, 255]))
   return onDark >= onLight ? DARK_TEXT : LIGHT_TEXT
 }
+
+//`color` faded toward `background`, as a solid colour. fading a whole view fades its text as well,
+//and black text on a colour that has just gone dark cannot be read. with the result in hand,
+//readableTextColor can pick the text for what is really on screen. `keep` is how much of the colour
+//stays, 0 to 1. a colour it cannot read comes back as it was
+export const fadedColor = (color: string, background: string, keep = 0.55) => {
+  const from = parseColor(color)
+  const to = parseColor(background)
+  if (!from || !to) return color
+  return `rgb(${from.map((channel, i) => Math.round(channel * keep + to[i] * (1 - keep))).join(', ')})`
+}

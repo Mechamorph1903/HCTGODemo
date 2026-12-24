@@ -11,6 +11,7 @@ import { useFavoriteStops } from '@/context/FavoriteStopsContext'
 import { useServiceStatus } from '@/context/ServiceStatusContext'
 import { buildLineCoords, resolveBusRoute, transferRoutesOf } from '@/utils/navigation'
 import { poleMates } from '@/utils/stopRoutes'
+import { detourWords, skippedStopsOf } from '@/utils/detour'
 import { featuresAt, photoAt } from '@/constants/poleFeatures'
 import StopPhoto from '@/components/StopPhoto'
 import ReportLink from '@/components/ReportLink'
@@ -127,17 +128,20 @@ export default function RoutePage() {
     )
   }
 
-  //how this route is running, as the strip along the top. suspended comes first: with no buses
-  //coming, how late they are does not matter. the same goes for a delay while dispatch has halted
-  //all service, which already has its own strip above this one
+  //how this route is running, as the strip along the top. one strip whatever the news is, with the
+  //most serious first: suspended comes before late, since with no buses coming how late they are does
+  //not matter. while dispatch has halted all service there is none, as its own strip is already above
   const posted = currRoute.routeStatus?.status === "Active" ? currRoute.routeStatus : null
   const isDelay = posted?.type === "Delay"
-  const strip = currRoute.outOfService ? {
+  //the stops being passed by, and why. a detour goes under the delay when the route has both
+  const skippedNames = skippedStopsOf(currRoute, routeStops).map((s: any) => s.name)
+  const detour = skippedNames.length ? detourWords(skippedNames, currRoute.skippedReason) : null
+  const strip = serviceHalted ? null : currRoute.outOfService ? {
     tone: 'danger' as const,
     icon: { ios: 'exclamationmark.triangle.fill', android: 'warning' },
     title: 'No buses on this route',
     message: 'The times below are its normal timetable, for when service returns.',
-  } : posted && !(isDelay && serviceHalted) ? {
+  } : posted ? {
     tone: 'warning' as const,
     icon: isDelay
       ? { ios: 'clock.fill', android: 'schedule' }
@@ -146,8 +150,14 @@ export default function RoutePage() {
     aside: isDelay && Number(posted.time) > 0 ? `+${posted.time} min` : undefined,
     message: isDelay
       ? 'The stop times below include the delay.'
-      : 'This route is running on a modified pattern.',
+      : detour ?? 'This route is running on a modified pattern.',
     note: posted.details || undefined,
+    more: (isDelay && detour) || undefined,
+  } : detour ? {
+    tone: 'warning' as const,
+    icon: { ios: 'exclamationmark.triangle.fill', android: 'warning' },
+    title: 'Detour in effect',
+    message: detour,
   } : null
 
   return (
