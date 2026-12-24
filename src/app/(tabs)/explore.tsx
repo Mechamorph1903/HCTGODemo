@@ -19,22 +19,24 @@ import { cleanText, MAX_SEARCH_LENGTH } from '@/utils/cleanText'
 // 1. The Clean UI Lookup Table
 // Keys must exactly match the group categories defined in your Cloud Function
 // Icons name both platforms: a plain string only ever draws on iPhone, and Android gets nothing
+//the filters are shown in this order: food first, then school since students ride the most, then
+//errands, then going out, then the rest
 const CATEGORY_UI: Record<string, { label: string, icon: any, color: string }> = {
   'food': { label: 'Food & Drink', icon: { ios: 'fork.knife', android: 'restaurant' }, color: '#F59E0B' },
   'coffee': { label: 'Coffee', icon: { ios: 'cup.and.saucer.fill', android: 'local_cafe' }, color: '#B45309' },
-  'entertainment': { label: 'Entertainment', icon: { ios: 'ticket.fill', android: 'local_activity' }, color: '#F43F5E' },
-  'attractions': { label: 'Attractions', icon: { ios: 'star.fill', android: 'local_play' }, color: '#D946EF' },
-  'arts': { label: 'Arts & Culture', icon: { ios: 'paintpalette.fill', android: 'palette' }, color: '#EC4899' },
+  'campus': { label: 'Education', icon: { ios: 'graduationcap.fill', android: 'school' }, color: '#3B82F6' },
+  'study': { label: 'Books & Study', icon: { ios: 'book.fill', android: 'menu_book' }, color: '#EF4444' },
+  'shopping': { label: 'Shopping', icon: { ios: 'bag.fill', android: 'shopping_bag' }, color: '#8B5CF6' },
+  'health': { label: 'Health & Pharmacy', icon: { ios: 'cross.case.fill', android: 'local_hospital' }, color: '#E11D48' },
+  'banks': { label: 'Banks & ATMs', icon: { ios: 'dollarsign.circle.fill', android: 'local_atm' }, color: '#059669' },
+  'public': { label: 'Public Services', icon: { ios: 'building.2.fill', android: 'location_city' }, color: '#64748B' },
+  'beauty': { label: 'Beauty & Salon', icon: { ios: 'scissors', android: 'content_cut' }, color: '#F472B6' },
   'outdoors': { label: 'Parks & Rec', icon: { ios: 'tree.fill', android: 'park' }, color: '#10B981' },
   'sports': { label: 'Sports & Gyms', icon: { ios: 'figure.run', android: 'fitness_center' }, color: '#f97316' },
-  'shopping': { label: 'Shopping', icon: { ios: 'bag.fill', android: 'shopping_bag' }, color: '#8B5CF6' },
-  'study': { label: 'Books & Study', icon: { ios: 'book.fill', android: 'menu_book' }, color: '#EF4444' },
-  'campus': { label: 'Education', icon: { ios: 'graduationcap.fill', android: 'school' }, color: '#3B82F6' },
+  'entertainment': { label: 'Entertainment', icon: { ios: 'ticket.fill', android: 'local_activity' }, color: '#F43F5E' },
+  'arts': { label: 'Arts & Culture', icon: { ios: 'paintpalette.fill', android: 'palette' }, color: '#EC4899' },
+  'attractions': { label: 'Attractions', icon: { ios: 'star.fill', android: 'local_play' }, color: '#D946EF' },
   'worship': { label: 'Places of Worship', icon: { ios: 'building.columns.fill', android: 'church', web: 'account_balance' }, color: '#6366F1' },
-  'banks': { label: 'Banks & ATMs', icon: { ios: 'dollarsign.circle.fill', android: 'local_atm' }, color: '#059669' },
-  'beauty': { label: 'Beauty & Salon', icon: { ios: 'scissors', android: 'content_cut' }, color: '#F472B6' },
-  'health': { label: 'Health & Pharmacy', icon: { ios: 'cross.case.fill', android: 'local_hospital' }, color: '#E11D48' },
-  'public': { label: 'Public Services', icon: { ios: 'building.2.fill', android: 'location_city' }, color: '#64748B' },
   'lodging': { label: 'Hotels & Lodging', icon: { ios: 'bed.double.fill', android: 'hotel' }, color: '#4F46E5' },
 }
 const FILTER_TABS = ['All', ...Object.keys(CATEGORY_UI)]
