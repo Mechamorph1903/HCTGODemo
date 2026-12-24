@@ -190,16 +190,25 @@ export default function Trip() {
   //choice anybody would make, it is just the planner showing its working
   const MAX_ALTERNATIVE_LATER_MIN = 20
 
-  //the longest single walk any offered route may contain. a rider who opened a transit app
-  //is not going to walk a quarter of an hour to a stop, and in this city a walk that long is
-  //usually one that crosses something a person should not be crossing on foot
+  //the longest walk to the first stop, or from the last one, that any offered route may contain.
   //it is also the cap on the stops RAPTOR is allowed to start from and finish at (see planTrip),
   //so a stop further than this is never considered - rather than being picked as the fastest
   //and then rejected afterwards, which dropped the option instead of falling back to a closer stop
-  //raised from 8: thirteen minutes on foot is not much to ask, and the planner now also offers a
-  //least-walking trip for anyone who would rather not. the other guards still keep a far stop out
-  //when a much nearer one exists (WALK_MARGIN_ANY_ROUTE_MIN) or when the walk is a detour around a barrier
-  const MAX_WALK_SEGMENT_MIN = 13
+  //raised from 13, which left out places a bus does get near, some schools among them. what keeps a
+  //rider from being sent past a close stop to a far one is not this number but the margins below:
+  //a stop has to be within a few minutes of the nearest to be considered at all
+  const MAX_WALK_SEGMENT_MIN = 20
+
+  //up to these a walk is ordinary: to the first stop or between buses, and from the last stop. past
+  //them a stop is held to more, because more can be wrong about it. its time has to be one mapbox
+  //measured, since the straight-line guess is well out by then, and it cannot push out a nearer
+  //stop for being on the wrong side of a highway (see dropBarriers)
+  const USUAL_WALK_MIN = 13
+  const USUAL_FINAL_WALK_MIN = 15
+  //how many of the nearest stops at each end mapbox always measures. closer than the second number
+  //the guess is as good, so those are not paid for
+  const MEASURED_STOPS = 5
+  const MEASURE_ABOVE_METERS = 300
 
   //how much closer (in walking minutes) a stop on the SAME route has to be before the further one
   //is dropped. a rider should not be sent to a stop across a highway to save a few minutes of
@@ -1094,11 +1103,11 @@ export default function Trip() {
     setPastService(false)
 
     // 2. Find nearby stops at the start and end of the trip
-    // Widen the destination radius to allow for a longer final walk (e.g. 1.5x the normal radius)
-    //how far a walk of this many minutes reaches, by the same model the planner times walks with
-    const walkMetersFor = (minutes: number) => Math.round((minutes * 83) / 1.3)
-    const originNear = findStopsWithin(effectiveOrigin[0], effectiveOrigin[1], servedStops, Math.max(MAX_WALK_METERS, walkMetersFor(MAX_WALK_SEGMENT_MIN)))
-    const destNear = findStopsWithin(destinationCoords[0], destinationCoords[1], servedStops, MAX_WALK_METERS * 1.5)
+    //as far as the longest walk could reach in a straight line, 83 metres a minute. the real walking
+    //times below are what decide
+    const reach = MAX_WALK_SEGMENT_MIN * 83
+    const originNear = findStopsWithin(effectiveOrigin[0], effectiveOrigin[1], servedStops, reach)
+    const destNear = findStopsWithin(destinationCoords[0], destinationCoords[1], servedStops, reach)
     if (!originNear.length || !destNear.length) {
       setOutOfArea(true)
       setTripOptions([])
@@ -1120,9 +1129,19 @@ export default function Trip() {
     const originTargets = [...originStops.map((s: any) => s.coords)];
     if (checkDirectWalk) originTargets.push(destinationCoords);
 
+    //which stops, by their place in the list, are timed by mapbox rather than guessed
+    const measuredOf = (near: any[]) => near
+      .map((item, i) => ({ i, distance: item.distance }))
+      .sort((a, b) => a.distance - b.distance)
+      .slice(0, MEASURED_STOPS)
+      .filter(s => s.distance > MEASURE_ABOVE_METERS)
+      .map(s => s.i)
+    const originMeasured = measuredOf(originNear)
+    const destMeasured = measuredOf(destNear)
+
     const [originWalks, destWalks] = await Promise.all([
-      walkMinutesTo(effectiveOrigin, originTargets, { alwaysRoute: checkDirectWalk ? [originStops.length] : [] }),
-      walkMinutesTo(destinationCoords, destStops.map((s: any) => s.coords)),
+      walkMinutesTo(effectiveOrigin, originTargets, { alwaysRoute: checkDirectWalk ? [...originMeasured, originStops.length] : originMeasured }),
+      walkMinutesTo(destinationCoords, destStops.map((s: any) => s.coords), { alwaysRoute: destMeasured }),
     ])
     //whatever mapbox just measured is kept for the next launch - see utils/walkTimeStore
     saveWalkTimes()
@@ -1142,10 +1161,12 @@ export default function Trip() {
     // 4. Seed RAPTOR with our Origin Stops
     //a stop whose walk is long for how close it is on the map is on the wrong side of something. those
     //are dropped when any stop with a normal walk exists; if every stop is like that (the destination
-    //is across a highway from everything) they are kept, so the rider still gets an answer
-    const dropBarriers = <T extends { ratio: number }>(stops: T[]): T[] => {
+    //is across a highway from everything) they are kept, so the rider still gets an answer. they are
+    //kept too when the only normal walks are long ones: ten minutes round a highway is a better
+    //answer than eighteen along a street
+    const dropBarriers = <T extends { ratio: number; walkMins: number }>(stops: T[], usual: number): T[] => {
       const clear = stops.filter(s => s.ratio <= BARRIER_DETOUR_RATIO)
-      return clear.length ? clear : stops
+      return clear.some(s => s.walkMins <= usual) ? clear : stops
     }
 
     const preferCloserStops = <T extends { stop: any; walkMins: number }>(stops: T[]): T[] => {
@@ -1169,24 +1190,17 @@ export default function Trip() {
 
     //every stop within the walk limit, before the nearest-stop filters. the best-route search
     //narrows these; the no-crossing search needs the stops those filters may have thrown out
-    const originCandidates = originNear
+    const candidatesFor = (near: any[], walks: number[], measured: number[], point: number[], usual: number) => near
       .map((item, i) => {
-        const walkMins = Math.max(1, Math.round(originWalks[i] ?? metersToWalkMinutes(item.distance)))
-        return { stop: item.stop, walkMins, ratio: walkMins / Math.max(1, metersToWalkMinutes(item.distance)), crosses: crossesAt(item.stop, effectiveOrigin) }
+        const walkMins = Math.max(1, Math.round(walks[i] ?? metersToWalkMinutes(item.distance)))
+        return { stop: item.stop, walkMins, measured: measured.includes(i), ratio: walkMins / Math.max(1, metersToWalkMinutes(item.distance)), crosses: crossesAt(item.stop, point) }
       })
-      .filter(s => s.walkMins <= MAX_WALK_SEGMENT_MIN)
-    const raptorOriginStops = preferCloserStops(dropBarriers(originCandidates))
+      .filter(s => s.walkMins <= (s.measured ? MAX_WALK_SEGMENT_MIN : usual))
+    const originCandidates = candidatesFor(originNear, originWalks, originMeasured, effectiveOrigin, USUAL_WALK_MIN)
+    const raptorOriginStops = preferCloserStops(dropBarriers(originCandidates, USUAL_WALK_MIN))
 
-    //the last walk may be a little longer than the walk to the first stop. raised from 12; the
-    //barrier and nearest-stop filters above are what keep Mapbox's inflated detour walks out
-    const MAX_FINAL_WALK_MIN = 15;
-    const destCandidates = destNear
-      .map((item, i) => {
-        const walkMins = Math.max(1, Math.round(destWalks[i] ?? metersToWalkMinutes(item.distance)))
-        return { stop: item.stop, walkMins, ratio: walkMins / Math.max(1, metersToWalkMinutes(item.distance)), crosses: crossesAt(item.stop, destinationCoords) }
-      })
-      .filter(s => s.walkMins <= MAX_FINAL_WALK_MIN)
-    const raptorDestStops = preferCloserStops(dropBarriers(destCandidates))
+    const destCandidates = candidatesFor(destNear, destWalks, destMeasured, destinationCoords, USUAL_FINAL_WALK_MIN)
+    const raptorDestStops = preferCloserStops(dropBarriers(destCandidates, USUAL_FINAL_WALK_MIN))
 
     const crossingOrigin = new Set(originCandidates.filter(s => s.crosses).map(s => s.stop.id))
     const crossingDest = new Set(destCandidates.filter(s => s.crosses).map(s => s.stop.id))
@@ -1401,14 +1415,14 @@ export default function Trip() {
     // allows stops on the same side of the road as the walk's other end, so the bus rides on - round
     // the turnaround and back the other way if need be - to a stop the rider can walk from safely
     if (busFeasible && (crossingOrigin.size > 0 || crossingDest.size > 0)) {
-      const sideOf = (list: any[]) => {
-        const safe = dropBarriers(list.filter(s => !s.crosses))
+      const sideOf = (list: any[], usual: number) => {
+        const safe = dropBarriers(list.filter(s => !s.crosses), usual)
         if (!safe.length) return safe
         const nearest = Math.min(...safe.map(s => s.walkMins))
         return safe.filter(s => s.walkMins - nearest <= SAFE_WALK_MARGIN_MIN)
       }
-      const safeOrigin = sideOf(originCandidates)
-      const safeDest = sideOf(destCandidates)
+      const safeOrigin = sideOf(originCandidates, USUAL_WALK_MIN)
+      const safeDest = sideOf(destCandidates, USUAL_FINAL_WALK_MIN)
       if (safeOrigin.length && safeDest.length) {
         const safe = runRaptor(safeOrigin, searchTimetable, transfers, nowMin, 3)
         let pick: { k: number; stop: any; walkMins: number; at: number; score: number } | null = null
@@ -1511,9 +1525,8 @@ export default function Trip() {
     const hasShortWalks = (opt: any) =>
       !opt.segments.some((seg: any) => {
         if (seg.mode !== 'walk') return false;
-        // FINAL destination walk is allowed up to MAX_FINAL_WALK_MIN
-        if (seg.to === 'DESTINATION') return seg.minutes > MAX_FINAL_WALK_MIN;
-        // All other transfers and origin walks are held to MAX_WALK_SEGMENT_MIN
+        //a walk between two buses is still held to the ordinary limit
+        if (seg.to !== 'DESTINATION' && seg.from !== 'ORIGIN') return seg.minutes > USUAL_WALK_MIN;
         return seg.minutes > MAX_WALK_SEGMENT_MIN;
       })
     const walkable = validOptions.filter(hasShortWalks)
@@ -2629,6 +2642,7 @@ export default function Trip() {
               {tripOptions.map((opt: any, i: number) => {
                 const routeNames = [...new Set(opt.segments.filter((s: any) => s.mode !== "walk").map((s: any) => s.mode))]
                   .map((m: any) => routeLookup[m]?.name ?? m)
+                const longestWalk = Math.max(0, ...opt.segments.filter((s: any) => s.mode === 'walk').map((s: any) => s.minutes))
                 return (
                   <Pressable
                     accessibilityRole="button"
@@ -2654,6 +2668,12 @@ export default function Trip() {
                     <Text style={{ fontSize: 11, opacity: 0.7, color: activeIndex === i ? theme.background : theme.text }}>
                       {routeNames.length ? routeNames.join(', ') : 'Walk only'}
                     </Text>
+                    {/* a walk past the ordinary limit is said before the trip is picked */}
+                    {routeNames.length > 0 && longestWalk > USUAL_FINAL_WALK_MIN && (
+                      <Text style={{ fontSize: 10, fontWeight: '700', marginTop: 2, opacity: 0.7, color: activeIndex === i ? theme.background : theme.text }}>
+                        {longestWalk} MIN WALK
+                      </Text>
+                    )}
                     {/* only worth saying on the best route - on an option of its own it is
                         already the label */}
                     {opt.crossesRoad && (
