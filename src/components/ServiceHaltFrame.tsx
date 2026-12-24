@@ -2,6 +2,7 @@ import { View, StyleSheet } from 'react-native'
 import { SafeAreaInsetsContext, useSafeAreaInsets } from 'react-native-safe-area-context'
 import AlertStrip from '@/components/AlertStrip'
 import { useServiceStatus } from '@/context/ServiceStatusContext'
+import { WindowInsetsContext } from '@/context/WindowInsetsContext'
 
 //wraps every screen, so a halt is on show wherever the rider happens to be. the banner takes the
 //status bar's space itself, and the screens below are told the top inset is already dealt with,
@@ -22,9 +23,12 @@ export default function ServiceHaltFrame({ children }: { children: React.ReactNo
           message={message || 'Hub City Transit has stopped service for now.'}
         />
       )}
-      <SafeAreaInsetsContext.Provider value={halted ? { ...insets, top: 0 } : insets}>
-        <View style={styles.frame}>{children}</View>
-      </SafeAreaInsetsContext.Provider>
+      {/* the real ones too, for what is drawn over the banner */}
+      <WindowInsetsContext.Provider value={insets}>
+        <SafeAreaInsetsContext.Provider value={halted ? { ...insets, top: 0 } : insets}>
+          <View style={styles.frame}>{children}</View>
+        </SafeAreaInsetsContext.Provider>
+      </WindowInsetsContext.Provider>
     </View>
   )
 }

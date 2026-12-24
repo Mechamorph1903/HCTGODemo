@@ -1,9 +1,9 @@
 import { useState } from 'react'
 import { View, Text, Pressable, Modal, ScrollView, StatusBar, StyleSheet, Platform } from 'react-native'
-import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { Image } from 'expo-image'
 import { SymbolView } from 'expo-symbols'
 import { useTheme } from '@/hooks/use-theme'
+import { useWindowInsets } from '@/context/WindowInsetsContext'
 
 //what a stop looks like from the street, so a rider knows the pole when they get there. opened by
 //tapping a stop's name on the route page; tapping the photo itself opens it full screen.
@@ -59,7 +59,7 @@ export default function StopPhoto({ url, name }: { url: string | null, name: str
 //button closes it too (onRequestClose). on iPhone it can be pinched to zoom: a ScrollView zooms
 //natively there; android's does not, so there it shows the whole photo at screen size
 function FullPhoto({ url, name, onClose }: { url: string, name: string, onClose: () => void }) {
-  const insets = useSafeAreaInsets()
+  const insets = useWindowInsets()
 
   return (
     <Modal visible animationType="fade" onRequestClose={onClose} statusBarTranslucent supportedOrientations={['portrait', 'landscape']}>
