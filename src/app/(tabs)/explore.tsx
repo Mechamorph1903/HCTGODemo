@@ -20,12 +20,13 @@ import { cleanText, MAX_SEARCH_LENGTH } from '@/utils/cleanText'
 // Keys must exactly match the group categories defined in your Cloud Function
 // Icons name both platforms: a plain string only ever draws on iPhone, and Android gets nothing
 //the filters are shown in this order: food first, then school since students ride the most, then
-//errands, then going out, then the rest
+//home, then errands, then going out, then the rest
 const CATEGORY_UI: Record<string, { label: string, icon: any, color: string }> = {
   'food': { label: 'Food & Drink', icon: { ios: 'fork.knife', android: 'restaurant' }, color: '#F59E0B' },
   'coffee': { label: 'Coffee', icon: { ios: 'cup.and.saucer.fill', android: 'local_cafe' }, color: '#B45309' },
   'campus': { label: 'Education', icon: { ios: 'graduationcap.fill', android: 'school' }, color: '#3B82F6' },
   'study': { label: 'Books & Study', icon: { ios: 'book.fill', android: 'menu_book' }, color: '#EF4444' },
+  'residential': { label: 'Residential', icon: { ios: 'house.fill', android: 'home' }, color: '#0D9488' },
   'shopping': { label: 'Shopping', icon: { ios: 'bag.fill', android: 'shopping_bag' }, color: '#8B5CF6' },
   'health': { label: 'Health & Pharmacy', icon: { ios: 'cross.case.fill', android: 'local_hospital' }, color: '#E11D48' },
   'banks': { label: 'Banks & ATMs', icon: { ios: 'dollarsign.circle.fill', android: 'local_atm' }, color: '#059669' },
